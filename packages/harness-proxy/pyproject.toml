@@ -45,6 +45,9 @@ together = ["together>=2.42,<3"]
 # The `baseten` backend, which samples Baseten Loops checkpoints; below 0.39, the first minor no
 # run has used.
 baseten = ["baseten-loops>=0.38,<0.39"]
+# The `fireworks` backend, which samples checkpoints of Fireworks's serverless training; below
+# 1.3, the first minor no run has used. Its SDK holds pydantic below 2.13.
+fireworks = ["fireworks-ai[training-sdk]>=1.2.42,<1.3"]
 
 [build-system]
 requires = ["hatchling"]

@@ -23,7 +23,7 @@ Start from the shipped recipe closest to your algorithm; `shipyard init` copies 
 | Table | Holds |
 | --- | --- |
 | `modules` (a top-level key) | a folder of `PROMPT.md` and `skills/<name>/SKILL.md`, relative to the config, that every trial carries |
-| `[models.<role>]` | one table per model the recipe reads, by **role** (`agent`, `teacher`, ...): `model`; `provider`, `tinker` (default), `together` or `baseten`, which a run can train, or an API such as `anthropic`, which it only calls; `from_checkpoint`; `renderers`; for a model the recipe trains, `learning_rate` (required), `warmup`, `lora_rank`, and `seed`, its adapter's, or a list of them, which starts a run for each, together; on Together, `sampler_replicas`, the model's own (0 for one only scored); sampling: `temperature`, `max_tokens`, `max_context`, ... |
+| `[models.<role>]` | one table per model the recipe reads, by **role** (`agent`, `teacher`, ...): `model`; `provider`, `tinker` (default), `together`, `baseten` or `fireworks`, which a run can train, or an API such as `anthropic`, which it only calls; `from_checkpoint`; `renderers`; for a model the recipe trains, `learning_rate` (required), `warmup`, `lora_rank`, and `seed`, its adapter's, or a list of them, which starts a run for each, together; on Together, `sampler_replicas`, the model's own (0 for one only scored); sampling: `temperature`, `max_tokens`, `max_context`, ... |
 | `[data]` | `train` and `test`, dataset names: folders of Harbor tasks under `./tasks`; `batch_size`, tasks a step; `seed` |
 | `[rollout]` | how trials run: `sandbox` (`docker` on this machine, or a cloud one such as `modal`), `concurrency` (trials sampling at once), `sandboxes` (trials alive at once, getting ready or running tests while others sample), `timeout`, `setup_timeout`, `secrets` |
 | `[recipe]` | `steps`, `substeps`, `evaluate_every`, `grade_timeouts`, and the trainer's own keys, such as its `harness` and `group_size` |
@@ -110,7 +110,7 @@ Scoring sets the **advantages**: a number per target token of each sequence, whi
 
 - Per trial: `trial.set_advantage(x)` gives every target token of every sequence `x`. It rewrites them all, so call it before adding advantages of your own.
 - Per token: `seq.advantages = tensor`, one value per target.
-- From a model: `await model.logprobs(seqs)` returns each sequence's logprob at every target, as a tensor, for any model on Tinker, Together or Baseten the run holds; it reads the agent's token ids, so it shares the agent's tokenizer.
+- From a model: `await model.logprobs(seqs)` returns each sequence's logprob at every target, as a tensor, for any model on Tinker, Together, Baseten or Fireworks the run holds; it reads the agent's token ids, so it shares the agent's tokenizer.
 - From a group: `group.graded`, `group.rewards`, `group.reward_variance`, `group.centered_rewards`.
 - `self.metrics["name"] = value` adds a number to this step's row.
 
@@ -146,10 +146,10 @@ Every model comes from the config by role, as `self.models[role]`, and does noth
 
 | Model | Runs on | `logprobs` | Trains |
 | --- | --- | --- | --- |
-| on Tinker, Together or Baseten | a session on its training service, served through its lane of the run's proxy | yes | while `training` |
+| on Tinker, Together, Baseten or Fireworks | a session on its training service, served through its lane of the run's proxy | yes | while `training` |
 | behind a provider's API, such as `provider = "anthropic"` | the provider's API, with its harness's own credentials | no | no |
 
-- `trainable` says whether a run could train it: a base model or a training state on Tinker, Together or Baseten. Weights saved for sampling (`.../sampler_weights/...`) are served and scored as they are.
+- `trainable` says whether a run could train it: a base model or a training state on Tinker, Together, Baseten or Fireworks. Weights saved for sampling (`.../sampler_weights/...`) are served and scored as they are.
 - `budget` is the most tokens one trial may sample, once the model is served.
 
 ### Modules

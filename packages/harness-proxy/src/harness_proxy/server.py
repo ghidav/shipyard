@@ -72,8 +72,8 @@ class Lane:
     fill_context: bool = False
     #: `user_metadata` of the Tinker session, naming the run and recipe it samples for.
     metadata: dict[str, str] | None = None
-    #: The backend that samples: `tinker`, `baseten`, or `together` for a session the run
-    #: opened.
+    #: The backend that samples: `tinker`, `baseten`, `fireworks`, or `together` for a session
+    #: the run opened.
     backend: str = "tinker"
     #: The training session a `together` backend samples from, which the run opened.
     session: str | None = None

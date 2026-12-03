@@ -85,7 +85,7 @@ def test_a_model_with_renderers_whose_provider_is_an_api_is_refused_when_built()
     with pytest.raises(
         ValueError,
         match=r"^\[models.critic\] renderers: the proxy renders the calls of a model on Tinker, "
-        f"Together or Baseten, and anthropic serves {CLAUDE} to its harnesses itself",
+        f"Together, Baseten or Fireworks, and anthropic serves {CLAUDE} to its harnesses itself",
     ):
         _model("critic", CLAUDE, provider="anthropic", renderers=["low"])
     for provider in ("tinker", "together"):
