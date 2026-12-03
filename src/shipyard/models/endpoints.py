@@ -48,9 +48,9 @@ def placement(rollout: Rollout) -> str:
 
 @dataclass
 class ProxyEndpoint:
-    """The run's proxy. It serves each model on Tinker or Together in a lane of its own, which
-    `lane` makes and each trial is opened on. It starts once every model's session has opened,
-    and stops with the run."""
+    """The run's proxy. It serves each model on Tinker, Together or Baseten in a lane of its own,
+    which `lane` makes and each trial is opened on. It starts once every model's session has
+    opened, and stops with the run."""
 
     config: Config
     directory: Path
@@ -327,7 +327,7 @@ def serves(origin: str, lane: LaneEndpoint, served: Served | None) -> None:
     if served is None:
         raise RuntimeError(
             f"the proxy at {origin} serves no lane for {lane.name}: start it with a lane for "
-            "each model on Tinker or Together that run.toml names"
+            "each model on Tinker, Together or Baseten that run.toml names"
         )
     if served.model != lane.model:
         raise RuntimeError(

@@ -42,6 +42,9 @@ dev = ["pytest>=8.3", "pytest-asyncio>=0.24"]
 # The `together` backend, which samples a Together post-training session; below 3, a major no
 # run has used.
 together = ["together>=2.42,<3"]
+# The `baseten` backend, which samples Baseten Loops checkpoints; below 0.39, the first minor no
+# run has used.
+baseten = ["baseten-loops>=0.38,<0.39"]
 
 [build-system]
 requires = ["hatchling"]

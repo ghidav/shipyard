@@ -69,7 +69,9 @@ def test_the_rollouts_renderer_is_refused_where_it_moved(tmp_path: Path) -> None
 def test_a_providers_model_takes_no_renderer(tmp_path: Path) -> None:
     claude = {'model = "Qwen/Qwen3-8B"': 'model = "claude-sonnet-5-5"\nprovider = "anthropic"'}
     config = loaded(tmp_path, **claude, **EFFORTS)
-    with pytest.raises(ValueError, match="renders the calls of a model on Tinker or Together"):
+    with pytest.raises(
+        ValueError, match="renders the calls of a model on Tinker, Together or Baseten"
+    ):
         GRPO(config, tmp_path / "run")
     assert not (tmp_path / "run").exists(), "refused before the run directory is made"
 

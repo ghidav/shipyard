@@ -1,6 +1,6 @@
 # harness-proxy
 
-A model server that stands in for a provider to agent harnesses: OpenAI Chat Completions and Anthropic Messages, streaming or not, sampled from Tinker or from a Together post-training session. The run opens each trial on it, and closing the trial hands back every call the trial made as token ids and sampler logprobs, so a trainer can train on exactly what was sampled.
+A model server that stands in for a provider to agent harnesses: OpenAI Chat Completions and Anthropic Messages, streaming or not, sampled from Tinker, from Baseten Loops, or from a Together post-training session. The run opens each trial on it, and closing the trial hands back every call the trial made as token ids and sampler logprobs, so a trainer can train on exactly what was sampled.
 
 ```mermaid
 flowchart LR
@@ -10,7 +10,7 @@ flowchart LR
     dialect --> rendering["rendering: complete the call"]
     rendering -->|render| bridge["bridge"]
     rendering -->|sample| trial
-    trial --> backend["backends: tinker, together"]
+    trial --> backend["backends: tinker, together, baseten"]
     run -->|"close: its records"| trial
 ```
 
@@ -65,6 +65,7 @@ proxy.stop()
 - **Renderers:** a lane's `renderer`, a list, builds each, such as two reasoning efforts; a trial opened with one is rendered with it.
 - **Tunnels:** `Proxy.tunnelled` puts a Cloudflare quick tunnel in front, for sandboxes with no route back (Modal, Daytona). A proxy the run starts stops once the run is gone, leaving no process, port, session or tunnel.
 - **Together:** a lane's `backend = "together"` samples the generator of the run's session (`session`): the weights published last, whatever a trial names, each record naming them by the version that wrote it, text only, stopping on strings or at the end of sequence. It needs `harness-proxy[together]` and `TOGETHER_API_KEY`.
+- **Baseten:** a lane's `backend = "baseten"` samples Loops checkpoints, `bt://` paths, each through a sampler of the proxy's own session, on Baseten's shared capacity alone (`BASETEN_LOOPS_SCOPE` is set to `serverless`, and another value is refused); the proxy deactivates its samplers when it stops. Loops's SDK reports no cached prompt tokens, so a record counts none. It needs `harness-proxy[baseten]` and `BASETEN_API_KEY`.
 
 ## Develop
 

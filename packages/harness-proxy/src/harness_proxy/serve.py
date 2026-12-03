@@ -222,7 +222,9 @@ def control_from_env(environ: Mapping[str, str] = os.environ) -> tuple[str, dict
 def parser(prog: str = "harness-proxy") -> argparse.ArgumentParser:
     made = argparse.ArgumentParser(
         prog=prog,
-        description="Serve a model on Tinker or Together to harnesses, recording what it sampled.",
+        description=(
+            "Serve a model on Tinker, Together or Baseten to harnesses, recording what it sampled."
+        ),
     )
     made.add_argument(
         "--model",

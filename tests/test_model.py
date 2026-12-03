@@ -84,8 +84,8 @@ def test_what_a_model_can_do_follows_from_its_table() -> None:
 def test_a_model_with_renderers_whose_provider_is_an_api_is_refused_when_built() -> None:
     with pytest.raises(
         ValueError,
-        match=r"^\[models.critic\] renderers: the proxy renders the calls of a model on Tinker "
-        f"or Together, and anthropic serves {CLAUDE} to its harnesses itself",
+        match=r"^\[models.critic\] renderers: the proxy renders the calls of a model on Tinker, "
+        f"Together or Baseten, and anthropic serves {CLAUDE} to its harnesses itself",
     ):
         _model("critic", CLAUDE, provider="anthropic", renderers=["low"])
     for provider in ("tinker", "together"):

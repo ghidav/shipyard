@@ -106,7 +106,8 @@ class RFTAsyncTrainer(Trainer):
         if kept and not tokens:
             raise RuntimeError(
                 f"[models.{self.sampler.role}]'s correct trials hold no tokens to train on: its "
-                "provider served it, out of the proxy's sight. Serve it on Tinker or Together"
+                "provider served it, out of the proxy's sight. Serve it on Tinker, Together or "
+                "Baseten"
             )
         for trial in kept:
             trial.set_advantage(1 / tokens)
