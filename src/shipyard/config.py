@@ -63,8 +63,8 @@ class ModelTable(_Table):
     spend and saves are filed under."""
 
     model: str
-    #: Who serves the model: `tinker`, `together` or `baseten`, which the run can train, or
-    #: another provider, such as `anthropic`, whose API it only calls.
+    #: Who serves the model: `tinker`, `together`, `baseten` or `fireworks`, which the run can
+    #: train, or another provider, such as `anthropic`, whose API it only calls.
     provider: str = "tinker"
     #: The server the model is on, for a model on `tinker`: one that speaks Tinker's API, such
     #: as a SkyRL server or a Modal Spindle deployment. Unset: the one TINKER_BASE_URL names,

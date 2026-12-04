@@ -223,7 +223,8 @@ def parser(prog: str = "harness-proxy") -> argparse.ArgumentParser:
     made = argparse.ArgumentParser(
         prog=prog,
         description=(
-            "Serve a model on Tinker, Together or Baseten to harnesses, recording what it sampled."
+            "Serve a model on Tinker, Together, Baseten or Fireworks to harnesses, recording what "
+            "it sampled."
         ),
     )
     made.add_argument(

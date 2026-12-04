@@ -23,7 +23,7 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
           enable-cache: true
-      - run: uv sync --extra dev --extra gepa --extra together --extra baseten ${{ matrix.resolution == 'highest' && '--upgrade' || '' }}
+      - run: uv sync --extra dev --extra gepa --extra together --extra baseten --extra fireworks ${{ matrix.resolution == 'highest' && '--upgrade' || '' }}
       - if: matrix.resolution == 'locked'
         run: uv run ruff check src tests recipes packages
       - if: matrix.resolution == 'locked'

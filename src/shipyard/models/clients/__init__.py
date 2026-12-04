@@ -4,6 +4,7 @@ from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
 
 from shipyard.models.clients.baseten import BASETEN, BasetenClient
+from shipyard.models.clients.fireworks import FIREWORKS, FireworksClient
 from shipyard.models.clients.tinker import TINKER, TinkerClient
 from shipyard.models.clients.together import TOGETHER, TogetherClient, plan
 
@@ -14,9 +15,10 @@ if TYPE_CHECKING:
 Client = TinkerClient | TogetherClient
 
 #: The client of each provider whose models the run reaches through its own client and its
-#: proxy, and can train. Baseten's is Tinker's, on Loops.
+#: proxy, and can train. Baseten's is Tinker's, on Loops, and Fireworks's is, on its SDK.
 CLIENTS: dict[str, type[Client]] = {
     BASETEN: BasetenClient,
+    FIREWORKS: FireworksClient,
     TINKER: TinkerClient,
     TOGETHER: TogetherClient,
 }
@@ -30,6 +32,7 @@ def client_for(table: ModelTable, run: str, *, trains: bool = True) -> Client:
     server = {"base_url": table.base_url, "api_key_env": table.api_key_env}
     own: dict[str, dict[str, Any]] = {
         BASETEN: {},
+        FIREWORKS: {},
         TOGETHER: {"sampler_replicas": table.sampler_replicas},
         TINKER: {key: value for key, value in server.items() if value},
     }

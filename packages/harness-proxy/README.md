@@ -1,6 +1,6 @@
 # harness-proxy
 
-A model server that stands in for a provider to agent harnesses: OpenAI Chat Completions and Anthropic Messages, streaming or not, sampled from Tinker, from Baseten Loops, or from a Together post-training session. The run opens each trial on it, and closing the trial hands back every call the trial made as token ids and sampler logprobs, so a trainer can train on exactly what was sampled, and as its call log, the messages and tools each call sent and the reply it got, so a reader can see what the model read.
+A model server that stands in for a provider to agent harnesses: OpenAI Chat Completions and Anthropic Messages, streaming or not, sampled from Tinker, from Baseten Loops, from Fireworks's serverless training, or from a Together post-training session. The run opens each trial on it, and closing the trial hands back every call the trial made as token ids and sampler logprobs, so a trainer can train on exactly what was sampled, and as its call log, the messages and tools each call sent and the reply it got, so a reader can see what the model read.
 
 ```mermaid
 flowchart LR
@@ -10,7 +10,7 @@ flowchart LR
     dialect --> rendering["rendering: complete the call"]
     rendering -->|render| bridge["bridge"]
     rendering -->|sample| trial
-    trial --> backend["backends: tinker, together, baseten"]
+    trial --> backend["backends: tinker, together, baseten, fireworks"]
     run -->|"close: its records and call log"| trial
 ```
 
@@ -68,6 +68,7 @@ proxy.stop()
 - **Tunnels:** `Proxy.tunnelled` puts a Cloudflare quick tunnel in front, for sandboxes with no route back (Modal, Daytona). A proxy the run starts stops once the run is gone, leaving no process, port, session or tunnel.
 - **Together:** a lane's `backend = "together"` samples the generator of the run's session (`session`): the weights published last, whatever a trial names, each record naming them by the version that wrote it, text only, stopping on strings or at the end of sequence. It needs `harness-proxy[together]` and `TOGETHER_API_KEY`.
 - **Baseten:** a lane's `backend = "baseten"` samples Loops checkpoints, `bt://` paths, each through a sampler of the proxy's own session, on Baseten's shared capacity alone (`BASETEN_LOOPS_SCOPE` is set to `serverless`, and another value is refused); the proxy deactivates its samplers when it stops. Loops's SDK reports no cached prompt tokens, so a record counts none. It needs `harness-proxy[baseten]` and `BASETEN_API_KEY`.
+- **Fireworks:** a lane's `backend = "fireworks"` samples the checkpoints of Fireworks's serverless training, `fireworks://` paths, on its shared trainer pool, billed by the token. The lane names its model as on any backend, by its name on Hugging Face: the proxy finds Fireworks's own id of it, and its context, the shorter of what Fireworks samples and trains it at, in Fireworks's catalog, and refuses a model the pool does not train. Each sampler is made through a session of its own, deleted at once, so the proxy holds none. It samples text tokens only, and sends a token-id stop as its text. A record counts the prompt tokens Fireworks's cache held. It needs `harness-proxy[fireworks]` and `FIREWORKS_API_KEY`.
 
 ## Develop
 

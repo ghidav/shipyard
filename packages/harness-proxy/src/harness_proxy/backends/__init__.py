@@ -2,11 +2,16 @@ from __future__ import annotations
 
 from types import ModuleType
 
-from harness_proxy.backends import baseten, tinker, together
+from harness_proxy.backends import baseten, fireworks, tinker, together
 
 #: Every backend, by the name a run gives it: a module with `PREFIX`, `connect`, `sampler`,
 #: `context_of` and `close`.
-BACKENDS: dict[str, ModuleType] = {"baseten": baseten, "tinker": tinker, "together": together}
+BACKENDS: dict[str, ModuleType] = {
+    "baseten": baseten,
+    "fireworks": fireworks,
+    "tinker": tinker,
+    "together": together,
+}
 
 
 def named(name: str) -> ModuleType:

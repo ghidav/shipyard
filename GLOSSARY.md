@@ -186,20 +186,20 @@ The role recipes give, by convention, to the model they roll out on the tasks; n
 _Avoid_: policy, student, and agent for a harness (Harbor's usage)
 
 **Trainable**:
-Said of a model a run could train: a base model or training state on Tinker, Together or Baseten, not sampler weights.
+Said of a model a run could train: a base model or training state on Tinker, Together, Baseten or Fireworks, not sampler weights.
 
 **In training**:
 Said of a model the recipe trains: it marks it so in its `__init__`, before the run starts, and the run opens a training session for it. Any trainable model may be.
 
 **Provider**:
-Who serves a model and bills its tokens: Tinker, Together or Baseten, which shipyard can train on, or an API such as Anthropic's, which it only calls.
+Who serves a model and bills its tokens: Tinker, Together, Baseten or Fireworks, which shipyard can train on, or an API such as Anthropic's, which it only calls.
 
 **Backend**:
-What a model runs on once the run binds it: its session on Tinker, Together or Baseten, or a provider's API.
+What a model runs on once the run binds it: its session on Tinker, Together, Baseten or Fireworks, or a provider's API.
 _Avoid_: client (the training client is one part of a session), agent (every model has a backend, not only the agent)
 
 **Session**:
-A model's connection to its provider's service on Tinker, Together or Baseten, which trains it or serves it as it is, and saves its training state.
+A model's connection to its provider's service on Tinker, Together, Baseten or Fireworks, which trains it or serves it as it is, and saves its training state.
 _Avoid_: client
 
 **Training state**:

@@ -1,7 +1,7 @@
 """Tests for the proxy's lanes as the run uses them: the run starts its proxy with a lane for
-each model on Tinker, Together or Baseten, each whole and sampled and rendered as its own model's
-table says; a trial of a model is opened on its lane, on the weights the model serves then; a
-proxy that does not serve a lane as the run made it is refused before any trial."""
+each model on Tinker, Together, Baseten or Fireworks, each whole and sampled and rendered as its
+own model's table says; a trial of a model is opened on its lane, on the weights the model
+serves then; a proxy that does not serve a lane as the run made it is refused before any trial."""
 
 from __future__ import annotations
 

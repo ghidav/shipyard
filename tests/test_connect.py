@@ -1,6 +1,6 @@
 """Tests for `shipyard.models.backends.connect`: each model run.toml names gets its backend by its
-provider, each model on Tinker, Together or Baseten a session of its own and a lane in the run's
-proxy, or the run is refused, before anything opens."""
+provider, each model on Tinker, Together, Baseten or Fireworks a session of its own and a lane in
+the run's proxy, or the run is refused, before anything opens."""
 
 from __future__ import annotations
 

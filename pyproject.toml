@@ -69,6 +69,8 @@ wandb = ["wandb>=0.21"]
 together = ["harness-proxy[together]==0.1.0", "together-sandbox>=4.1,<5", "dockerfile-parse>=2.0.1"]
 # Baseten: a model on Loops, `provider = "baseten"` in its `[models.<role>]`.
 baseten = ["harness-proxy[baseten]==0.1.0"]
+# Fireworks: a model on its serverless training, `provider = "fireworks"` in its `[models.<role>]`.
+fireworks = ["harness-proxy[fireworks]==0.1.0"]
 gepa = [
     "gepa>=0.1.4",
 ]
