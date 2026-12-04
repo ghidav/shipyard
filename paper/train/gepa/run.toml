@@ -1,0 +1,51 @@
+# The paper's GEPA arm: GEPA's search over the prompt and the skill of Qwen3.8-27B, which it never
+# trains, through pi and opencode, with the wide reflection. Every proposal rewrites both modules
+# from many tasks' failed attempts, within a limit of characters, and is scored on 32 held-out
+# training tasks, 2 trials a task through each harness (128 a proposal). The budget is the seed's
+# 32 held-out evaluations, then 64 a proposal (16 + 16 on its minibatch, 32 held out): 4
+# proposals. The gepa-lora row measures the modules it found best (../../eval/gepa-lora.toml).
+# It needs the `gepa` extra. From the directory that holds tasks/:
+#   shipyard run paper/train/gepa
+modules = "../../modules/seed"
+
+[models.agent]
+model = "Qwen/Qwen3.8-27B"
+renderers = "qwen3_8_disable_thinking"
+# Tokens a trial may sample across its calls, as in every arm.
+max_context = 65536
+max_tokens = 8192
+fill_context = true
+
+# The reflector, rolled out through `reflector_harness` at a task written for each module it
+# rewrites: it reads the module and the agent's failed attempts as files, and rewrites the
+# module in place.
+[models.reflector]
+model = "claude-sonnet-5-5"
+provider = "anthropic"
+
+[data]
+train = "tmax-train"
+batch_size = 16
+
+[rollout]
+sandbox = "modal"
+concurrency = 48
+setup_timeout = 1800
+# 900 s for the agent, three times TMax's own 300.
+timeout = 900
+
+[recipe]
+steps = 1
+harnesses = [
+    { name = "pi@0.85.1", kwargs = { max_turns = 100 } },
+    { name = "opencode@1.19.6" },
+]
+grade_timeouts = true
+group_size = 2
+reflector_harness = "claude-code"
+budget = 288
+pareto = 32
+minibatch = 16
+limits = { prompt = 1200, finishing-a-terminal-task = 2500 }
+reflect_attempts = 48
+per_task = 2
