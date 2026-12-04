@@ -26,7 +26,7 @@ WATCH_SECONDS = 1.0
 #: The lane the flags start a proxy with, unless `--lane` names another: the run's agent's.
 LANE = "agent"
 #: The server's own settings a run's `--settings` may give, beside its `lanes`.
-SERVER_SETTINGS = ("keepalive_grace", "keepalive_every")
+SERVER_SETTINGS = ("keepalive_grace", "keepalive_every", "rules_model")
 #: What a lane's entry in `--settings` may name: a lane's every field but a test's client.
 LANE_KEYS = frozenset(f.name for f in fields(Lane) if not f.name.startswith("_")) - {
     "client_factory"
@@ -262,7 +262,8 @@ def parser(prog: str = "harness-proxy") -> argparse.ArgumentParser:
         help="the run's document, as a JSON object: its lanes, each a name, a model and its "
         "own settings (renderer, temperature, top_p, top_k, max_tokens, max_context, "
         "fill_context, metadata, backend, session, base_url, api_key_env); and "
-        "keepalive_grace, keepalive_every",
+        "keepalive_grace, keepalive_every, rules_model (the decision model on OpenRouter that "
+        "answers the trials' rules that ask, with the key in OPENROUTER_API_KEY)",
     )
     return made
 

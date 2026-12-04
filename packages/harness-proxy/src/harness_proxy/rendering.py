@@ -11,6 +11,7 @@ import tinker
 from harness_proxy.bridge import Index, bridge, chain, digest, digests_of, int_stops
 from harness_proxy.chat import Call, Caller, Refused, Reply, thinking_of
 from harness_proxy.cookbook import Message, as_written, get_text_content
+from harness_proxy.rules import check
 from harness_proxy.vision import has_images, suited, takes_images
 from harness_proxy.wire import model_input
 
@@ -115,6 +116,9 @@ async def complete(call: Call, caller: Caller, trial: Trial, default_max_tokens:
         elif not string_stops:
             client_stop = True
             matched = call.stop[0] if len(call.stop) == 1 else None
+    # A replayed send is checked again, so the harness gets its calls as the first send did.
+    checked = await check(trial.rules, calls, call.messages, trial.decide, trial=trial.name)
+    calls = checked.calls
     if sampled.seq is not None:
         trial.reply(
             sampled.seq,
@@ -123,8 +127,11 @@ async def complete(call: Call, caller: Caller, trial: Trial, default_max_tokens:
             rendered=prompt.rendered,
             call_ids=tuple(str(_call_id(one)) for one in made),
             # The bridge splices a reply's tokens into a history that quotes it as sampled, and
-            # the harness never gets a reply cut at its stop or stripped of its calls as such.
+            # the harness never gets a reply cut at its stop, stripped of its calls or with a
+            # call blocked as such.
             bridgeable=text == parsed and calls == made,
+            flags=checked.flags,
+            blocked=checked.blocked,
         )
     reply = Reply(
         text=text,

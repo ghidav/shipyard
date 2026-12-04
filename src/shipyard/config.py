@@ -40,7 +40,10 @@ MOVED = {
         ("recipe", key): "a key of each [models.<role>] the recipe trains"
         for key in ("learning_rate", "lora_rank", "restore_optimizer")
     },
+    **{("rollout", key): f"[proxy] {key}" for key in ("endpoint_url", "host", "bind", "bind_port")},
 }
+#: What a rule's name may be, as harness-proxy reads it.
+RULE_NAME = re.compile(r"[A-Za-z0-9][\w.-]*")
 
 
 class ConfigError(ValueError):
@@ -169,7 +172,7 @@ class Data(_Table):
 
 
 class Rollout(_Table):
-    """The `[rollout]` table: how trials run, and where the proxy the models are served in is."""
+    """The `[rollout]` table: how trials run."""
 
     sandbox: str = "docker"
     #: Trials sampling at once: from their agent's start to its end, while the model answers.
@@ -179,10 +182,6 @@ class Rollout(_Table):
     sandboxes: int | None = Field(default=None, ge=1)
     timeout: float | None = None
     setup_timeout: float | None = None
-    endpoint_url: str = ""
-    host: str = "host.docker.internal"
-    bind: str = "0.0.0.0"
-    bind_port: int = Field(default=0, ge=0, le=65535)
     jobs_dir: str = "jobs"
     #: Per-trial secrets. Maps a variable of the trial's environment to a variable of this
     #: process's environment that holds a pool of values, separated by commas or whitespace.
@@ -204,6 +203,36 @@ class Rollout(_Table):
     def alive(self) -> int:
         """Trials alive at once: `sandboxes`, else `concurrency`."""
         return self.concurrency if self.sandboxes is None else self.sandboxes
+
+
+class Proxy(_Table):
+    """The `[proxy]` table: where the proxy the models are served in is, and the rules it checks
+    each trial's tool calls against."""
+
+    #: A proxy started elsewhere, which the run opens its trials in; unset, the run starts one.
+    endpoint_url: str = ""
+    #: How a sandbox on this machine reaches a proxy the run starts.
+    host: str = "host.docker.internal"
+    bind: str = "0.0.0.0"
+    bind_port: int = Field(default=0, ge=0, le=65535)
+    #: The rules each trial's tool calls are checked against, by name. Each is defined in a
+    #: `rules.toml`: the task's, beside its `task.toml`; the run's, beside `run.toml`; or
+    #: shipyard's own, in that order. A rule only some tasks define checks only theirs.
+    rules: list[str] = Field(default_factory=list)
+    #: The decision model, on OpenRouter, that answers the rules that ask a question; its key
+    #: is OPENROUTER_API_KEY, where the proxy runs.
+    rules_model: str | None = None
+
+    @field_validator("rules")
+    @classmethod
+    def _rules(cls, value: list[str]) -> list[str]:
+        """Accept rule names, each named once."""
+        bad = [one for one in value if not RULE_NAME.fullmatch(one)]
+        if bad:
+            raise ValueError(f"{bad}: a rule's name is letters, digits, '_', '.' and '-'")
+        if len(set(value)) < len(value):
+            raise ValueError("each rule is named once")
+        return value
 
 
 class Recipe(_Table):
@@ -251,10 +280,12 @@ class Config[R: Recipe](_Table):
     models: dict[str, ModelTable]
     data: Data
     rollout: Rollout = Field(default_factory=Rollout)
+    proxy: Proxy = Field(default_factory=Proxy)
     recipe: R
     checkpoints: Checkpoints = Field(default_factory=Checkpoints)
     logging: Logging = Field(default_factory=Logging)
     _home: Path = PrivateAttr(default_factory=Path)
+    _origin: Path = PrivateAttr(default_factory=Path)
 
     @field_validator("models")
     @classmethod
@@ -282,6 +313,12 @@ class Config[R: Recipe](_Table):
     def home(self) -> Path:
         """Directory the config was loaded from."""
         return self._home
+
+    @property
+    def origin(self) -> Path:
+        """Directory the config was written in, where its harness file and `rules.toml` are; a
+        run's copy of it is no longer there."""
+        return self._origin
 
 
 def _names(value: str | list[str] | None) -> list[str]:
@@ -381,6 +418,7 @@ def load(
     except ValidationError as error:
         raise ConfigError([_problem(one) for one in error.errors()]) from error
     loaded._home = file.parent
+    loaded._origin = context["home"]
     return loaded
 
 
@@ -409,23 +447,23 @@ def runs(
 ) -> list[dict[str, str]]:
     """Return what each run the config at `path` starts sets over the file: `overrides`, and,
     when a model's `seed` is a list, the run's own seed for it. Raise `ConfigError` for a
-    config no run could take, and for several runs of a `[rollout]` that holds one proxy: each
-    run starts a proxy of its own."""
+    config no run could take, and for several runs of a `[proxy]` that names one proxy: each run
+    starts a proxy of its own."""
     config = load(path, recipe, overrides)
     each = seeded(parsed(path, overrides))
-    if len(each) > 1 and config.rollout.endpoint_url.strip():
+    if len(each) > 1 and config.proxy.endpoint_url.strip():
         raise ConfigError(
             [
-                f"[rollout] endpoint_url: the {len(each)} runs the seeds start each serve their "
+                f"[proxy] endpoint_url: the {len(each)} runs the seeds start each serve their "
                 "models in a proxy of their own, and this names one proxy for them all: leave "
                 "it out, or start a run for each seed"
             ]
         )
-    if len(each) > 1 and config.rollout.bind_port:
+    if len(each) > 1 and config.proxy.bind_port:
         raise ConfigError(
             [
-                f"[rollout] bind_port: the {len(each)} runs the seeds start each bind a proxy "
-                f"of their own, and cannot all bind port {config.rollout.bind_port}: leave it out"
+                f"[proxy] bind_port: the {len(each)} runs the seeds start each bind a proxy "
+                f"of their own, and cannot all bind port {config.proxy.bind_port}: leave it out"
             ]
         )
     return [{**(overrides or {}), **one} for one in each]

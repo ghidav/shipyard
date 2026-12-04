@@ -12,6 +12,7 @@ import tinker
 from tinker_cookbook.renderers import ToolCall
 
 from harness_proxy.cookbook import ParseTermination
+from harness_proxy.rules import Rule
 from harness_proxy.server import Lane, Server
 from harness_proxy.wire import TRIALS_PATH, Opening, Picture, Record, closing_path
 
@@ -160,10 +161,11 @@ async def opened(
     lane: str | None = None,
     renderer: str | None = None,
     weights: str | None = None,
+    rules: Sequence[Rule] = (),
 ) -> str:
     """Open `trial` on the control route, as the run does, and return its token; opening it
     again the same way returns the same token."""
-    opening = Opening(trial, lane, renderer, weights)
+    opening = Opening(trial, lane, renderer, weights, rules=tuple(rules))
     async with httpx.AsyncClient() as client:
         answered = await client.post(
             f"{root(started)}{TRIALS_PATH}",

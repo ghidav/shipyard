@@ -10,6 +10,7 @@ from harness_proxy.bridge import Index, Reply, render_digest
 from harness_proxy.calllog import CallLog
 from harness_proxy.chat import Call, Caller, Refused
 from harness_proxy.cookbook import remembering
+from harness_proxy.rules import Decide, Rule
 from harness_proxy.wire import (
     BUDGET,
     CONTEXT,
@@ -57,6 +58,8 @@ class Trial:
         max_context: int | None = None,
         budget: int | None = None,
         fill_context: bool = False,
+        rules: tuple[Rule, ...] = (),
+        decide: Decide | None = None,
     ) -> None:
         self.name = name
         #: The sampling client on its weights, which its lane holds while a trial uses them;
@@ -78,6 +81,10 @@ class Trial:
         #: Whether a call that would overrun the context gets the remaining context as its
         #: limit instead of being turned away.
         self.fill_context = fill_context
+        #: The rules each reply's tool calls are checked against, and the decision model that
+        #: answers the ones that ask; None when none asks.
+        self.rules = rules
+        self.decide = decide
         self.records: list[Record] = []
         #: Each call as the harness made it, in messages, with the reply it got.
         self.log = CallLog()
@@ -294,14 +301,22 @@ class Trial:
         rendered: str | None = None,
         call_ids: tuple[str, ...] = (),
         bridgeable: bool = True,
+        flags: dict[str, float | None] | None = None,
+        blocked: str | None = None,
     ) -> None:
-        """Set the parsed reply's digest on record `seq` and, unless the harness got the reply
-        changed, index it for the bridge. `rendered` is the digest of the fresh render of a
-        prompt the bridge built; any other prompt is its own fresh render."""
+        """Set the parsed reply's digest, and what the rules made of its calls, on record `seq`
+        and, unless the harness got the reply changed, index it for the bridge. `rendered` is
+        the digest of the fresh render of a prompt the bridge built; any other prompt is its own
+        fresh render."""
         for at in range(len(self.records) - 1, -1, -1):
             if self.records[at].seq != seq:
                 continue
-            record = self.records[at] = replace(self.records[at], reply_digest=reply_digest)
+            record = self.records[at] = replace(
+                self.records[at],
+                reply_digest=reply_digest,
+                flags=dict(flags or {}),
+                blocked=blocked,
+            )
             if bridgeable and pictured(record):
                 reply = Reply(
                     prompt_ids=record.prompt_token_ids,

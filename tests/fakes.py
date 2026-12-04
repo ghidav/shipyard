@@ -223,6 +223,8 @@ class FakeProxy:
     opened: list[tuple[str, str | None, str | None, str | None]] = field(default_factory=list)
     #: The trials opened to follow their lane, by name.
     following: set[str] = field(default_factory=set)
+    #: The rules each trial was opened with, by name.
+    rules: dict[str, tuple[Any, ...]] = field(default_factory=dict)
     #: Each publish, in order: the lane, its new weights, and the version a backend gave them.
     published: list[tuple[str, str | None, int | None]] = field(default_factory=list)
     #: The trials closed, in order.
@@ -295,11 +297,13 @@ class FakeProxy:
         renderer: str | None = None,
         weights: str | None = None,
         follow: bool = False,
+        rules: Any = (),
     ) -> str:
         if follow:
             self.following.add(trial)
             weights = self.served(lane)
         self.opened.append((trial, lane, renderer, weights))
+        self.rules[trial] = tuple(rules)
         return f"token-{trial}"
 
     async def serve(self, lane: str, weights: str | None, version: int | None = None) -> None:

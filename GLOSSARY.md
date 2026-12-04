@@ -258,6 +258,10 @@ _Avoid_: transcript (its text), log, trace
 Said of a call the proxy declined without sampling, because the trial's budget or the model's context could not fit it.
 _Avoid_: rejected, refused (also covers malformed calls)
 
+**Rule**:
+A check the proxy runs on each tool call of a trial, a yes/no question for a decision model or a pattern, defined in a task's, a run's or shipyard's `rules.toml` and picked by `[proxy] rules`; a call that breaks it is **flagged** on its record, and, under a rule that blocks, **blocked**: the harness gets it as a command that prints the rule's reason and fails.
+_Avoid_: guard, policy, filter
+
 **Budget**:
 The most tokens one trial may sample across all its calls: as many as the model's context holds.
 _Avoid_: limit

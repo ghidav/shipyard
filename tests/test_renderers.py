@@ -153,7 +153,9 @@ async def test_a_remote_proxy_that_lacks_a_named_renderer_is_refused_before_any_
 ) -> None:
     proxy = FakeProxy()
     monkeypatch.setattr("shipyard.models.endpoints.Proxy", proxy)
-    remote = {"concurrency = 2": 'concurrency = 2\nendpoint_url = "https://proxy.example"'}
+    remote = {
+        "concurrency = 2": 'concurrency = 2\n\n[proxy]\nendpoint_url = "https://proxy.example"'
+    }
     config = loaded(tmp_path, **EFFORTS, **remote)
     table = config.models["agent"]
     endpoint = ProxyEndpoint(config, tmp_path, environ={CONTROL_TOKEN_ENV: "c"})

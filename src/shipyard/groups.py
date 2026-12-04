@@ -72,6 +72,9 @@ class Sequence:
     advantages: torch.Tensor | None = None
     #: The weights that answered each completion, one per span; None for a base model.
     weights: tuple[str | None, ...] = ()
+    #: What the trial's rules made of each completion's tool calls, one per span: each rule's p
+    #: by name, None where every check failed; empty for a completion no rule checked.
+    flags: tuple[dict[str, float | None], ...] = ()
 
     @property
     def targets(self) -> tuple[int, ...]:
@@ -254,7 +257,13 @@ def _sequences(trial: Trial) -> list[Sequence]:
         return []
     return [
         Sequence(
-            one.tokens, one.spans, one.sampled_logprobs, one.images, trial, weights=one.weights
+            one.tokens,
+            one.spans,
+            one.sampled_logprobs,
+            one.images,
+            trial,
+            weights=one.weights,
+            flags=one.flags,
         )
         for one in trial.records.chains()
     ]
