@@ -332,8 +332,9 @@ async def sampled(
 
 
 async def _sampler(service: Any, load: str) -> Any:
-    """Return a sampling client in `service`'s session on a base model or a `tinker://` path."""
-    if load.startswith("tinker://"):
+    """Return a sampling client in `service`'s session on a base model, or on the weights at a
+    path such as `tinker://...`: a model's name holds no `://`."""
+    if "://" in load:
         return await service.create_sampling_client_async(model_path=load)
     return await service.create_sampling_client_async(base_model=load)
 

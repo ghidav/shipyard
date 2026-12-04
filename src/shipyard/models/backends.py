@@ -64,9 +64,9 @@ class API:
 
 
 class Session:
-    """A model on Tinker or Together: its client, which trains it when the recipe does, and its
-    lane in the run's proxy, which opens its trials on the weights it serves. A model the recipe
-    does not train is served and scored as it is, as its client opens it."""
+    """A model on Tinker, Together or Baseten: its client, which trains it when the recipe does,
+    and its lane in the run's proxy, which opens its trials on the weights it serves. A model the
+    recipe does not train is served and scored as it is, as its client opens it."""
 
     def __init__(
         self,
@@ -228,14 +228,14 @@ def ended(failed: BaseException | None) -> tuple[str, str | None]:
 
 class Connected:
     """The backends of the run's models, which open when the run starts and close when it
-    ends: each model on Tinker or Together in a session, then the run's proxy, with a lane for
-    each of them. The models on the same base model on Together share its model resources, and
-    with the runs `share` places beside this one."""
+    ends: each model on Tinker, Together or Baseten in a session, then the run's proxy, with a
+    lane for each of them. The models on the same base model on Together share its model
+    resources, and with the runs `share` places beside this one."""
 
     def __init__(self, sessions: Values[Session], proxy: ProxyEndpoint | None) -> None:
-        #: Each model's session on Tinker or Together; none for a provider's.
+        #: Each model's session on Tinker, Together or Baseten; none for a provider's.
         self.sessions = list(sessions)
-        #: The run's proxy; None when no model is on Tinker or Together.
+        #: The run's proxy; None when no model is on Tinker, Together or Baseten.
         self.proxy = proxy
         self._open: AsyncExitStack | None = None
 

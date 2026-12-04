@@ -28,8 +28,9 @@ class Model:
         with no key of its own, and for a seed of a model no run trains, or a list of them."""
         if table.renderers and table.provider not in CLIENTS:
             raise ValueError(
-                f"[models.{role}] renderers: the proxy renders the calls of a model on Tinker or "
-                f"Together, and {table.provider} serves {table.model} to its harnesses itself"
+                f"[models.{role}] renderers: the proxy renders the calls of a model on Tinker, "
+                f"Together or Baseten, and {table.provider} serves {table.model} to its harnesses "
+                "itself"
             )
         if table.sampler_replicas != 1 and table.provider != TOGETHER:
             raise ValueError(
@@ -50,7 +51,7 @@ class Model:
         if table.seed is not None and table.provider not in CLIENTS:
             raise ValueError(
                 f"[models.{role}] seed: it seeds the adapter of a model the run trains, on "
-                f"Tinker or Together, and {table.provider} serves {table.model} as it is"
+                f"Tinker, Together or Baseten, and {table.provider} serves {table.model} as it is"
             )
         if isinstance(table.seed, list):
             raise ValueError(
@@ -85,7 +86,7 @@ class Model:
 
     @property
     def trainable(self) -> bool:
-        """Whether a run could train it: a model Tinker or Together trains."""
+        """Whether a run could train it: a model Tinker, Together or Baseten trains."""
         return self.table.provider in CLIENTS
 
     @property
