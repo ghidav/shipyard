@@ -14,6 +14,7 @@ from harness_proxy.wire import CONTROL_TOKEN_ENV, Served
 from shipyard.groups import Connection, Where
 from shipyard.models.clients.tinker import tagged
 from shipyard.records import Records, served_nothing
+from shipyard.trajectories import write
 
 if TYPE_CHECKING:
     from shipyard.config import Config, Rollout
@@ -304,14 +305,21 @@ class LaneEndpoint:
         )
 
     async def close(self, trial: Trial) -> Records:
-        """Close `trial` on the proxy and return its records."""
+        """Close `trial` on the proxy and return its records, and write them, with the proxy's
+        call log, beside Harbor's trajectory (`shipyard.trajectories`)."""
         try:
-            return Records(await self.proxy.client().close(trial.name))
+            closed = await self.proxy.client().close_with_log(trial.name)
         except Exception:
             self.proxy.alive()  # a close that failed because the proxy died says so
             raise
         finally:
             self.trials.discard(trial.name)
+        records = Records(closed.records)
+        try:
+            await asyncio.to_thread(write, trial, closed.call_log, records, model=self.model)
+        except Exception:  # noqa: BLE001 - the file is there to read: it never fails a trial
+            logger.exception("trial %s: no records.json could be made of its call log", trial.name)
+        return records
 
     def check(self, job: str, trials: Sequence[Trial]) -> None:
         """Raise if the proxy died during the job or served it nothing."""

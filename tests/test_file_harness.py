@@ -24,12 +24,13 @@ from harbor.models.agent.context import AgentContext
 from shipyard.config import ConfigError, load
 from shipyard.groups import Where
 from shipyard.jobs import runner
-from shipyard.jobs.file import HOME, MARGIN, RUNNER, FileHarness, given, trajectory
+from shipyard.jobs.file import HOME, MARGIN, RUNNER, FileHarness, given
 from shipyard.jobs.harnesses import FILE_AGENT, Harness, Profile, unrunnable
 from shipyard.jobs.modules import Module, Modules, deliver
 from shipyard.run import files
 from shipyard.run.checkpoint import Checkpoint
 from shipyard.run.directory import continued, open_run, reopened
+from shipyard.trajectories import trajectory
 from tests.fakes import FakeTrials
 from tests.runs import GRPO, GRPO_FILE, run_toml
 from tests.test_engine import _batch, _engine, _run
@@ -336,7 +337,7 @@ RECORD = [
 
 
 def test_the_trajectory_is_made_from_the_runners_record() -> None:
-    found = trajectory(RECORD, session="s", version="abc", model="openai/m")
+    found = trajectory(RECORD, session="s", agent="file-harness", version="abc", model="openai/m")
     assert [step.source for step in found.steps] == [
         "system",
         "user",
@@ -365,7 +366,8 @@ def test_the_trajectory_is_made_from_the_runners_record() -> None:
 def test_a_call_whose_arguments_are_not_json_is_kept_as_written() -> None:
     broken = {**CALL, "function": {"name": "bash", "arguments": '{"command": "ls"]}'}}
     line = {**RECORD[0], "reply": {"role": "assistant", "content": "", "tool_calls": [broken]}}
-    (call,) = trajectory([line], session=None, version="v", model=None).steps[-1].tool_calls
+    made = trajectory([line], session=None, agent="file-harness", version="v", model=None)
+    (call,) = made.steps[-1].tool_calls
     assert call.arguments == {"raw": '{"command": "ls"]}'}
 
 
@@ -496,6 +498,31 @@ def test_a_call_returns_the_reply_as_a_message_and_records_it(proxy: Any) -> Non
     assert first["params"] == {"max_tokens": 64} and first["seconds"] >= 0
     assert (second["kept"], second["messages"]) == (2, messages[2:]), "only what is new"
     assert "tools" not in second, "the tools, when they are not the last call's"
+
+
+def test_a_call_back_to_an_earlier_history_records_only_what_no_call_sent(proxy: Any) -> None:
+    """A harness that asks a sub-agent between its own calls sends its history again after it:
+    the record holds only what no earlier call sent, so each message is a step once."""
+    server = proxy(stream("ls"), stream("x is in a.txt"), stream("Done."))
+    record = io.StringIO()
+    model = runner.Model(server.url, "key", "m", record)
+    agent: list[Any] = [SYSTEM, {"role": "user", "content": "Fix the bug."}]
+    agent.append(model(agent))
+    sub = {"role": "system", "content": "You are a sub-agent."}
+    model([sub, {"role": "user", "content": "x?"}])
+    agent.append({"role": "user", "content": "x is in a.txt"})
+    model(agent)
+    *_, last = lines(record)
+    assert (last["kept"], last["messages"]) == (2, agent[2:]), "past what the first call sent"
+    found = trajectory(lines(record), session=None, agent="file-harness", version="v", model=None)
+    told = [step.message for step in found.steps if step.source in ("system", "user")]
+    assert told == [
+        "You are in a shell.",
+        "Fix the bug.",
+        "You are a sub-agent.",
+        "x?",
+        "x is in a.txt",
+    ]
 
 
 def test_a_call_the_proxy_refuses_raises_refused_with_its_reason(proxy: Any) -> None:

@@ -28,6 +28,7 @@ from harness_proxy.wire import (
     Published,
     Record,
     Served,
+    call_log_in,
     closing_path,
     lanes_in,
     new_token,
@@ -70,6 +71,15 @@ def serve_command(settings: Mapping[str, Any], *, host: str, tunnel: bool = Fals
     made += ["--parent-pid", str(os.getpid()), *(["--tunnel"] if tunnel else [])]
     rest = {key: value for key, value in settings.items() if key not in FLAGGED}
     return [*made, "--settings", json.dumps(rest, sort_keys=True)]
+
+
+@dataclass(frozen=True)
+class Closed:
+    """What closing a trial hands back: its records, and its call log, each call as the harness
+    made it (`calllog`), which is empty from a proxy that keeps none."""
+
+    records: list[Record]
+    call_log: list[dict[str, Any]]
 
 
 @dataclass
@@ -245,7 +255,13 @@ class Proxy:
     async def close(self, trial: str) -> list[Record]:
         """Close `trial` and return its records, in request order. `RuntimeError` for a trial
         the proxy does not hold."""
-        return records_in(await self._control(closing_path(trial), None, what=f"close {trial}"))
+        return (await self.close_with_log(trial)).records
+
+    async def close_with_log(self, trial: str) -> Closed:
+        """Close `trial` and return its records and its call log. `RuntimeError` for a trial the
+        proxy does not hold."""
+        answer = await self._control(closing_path(trial), None, what=f"close {trial}")
+        return Closed(records_in(answer), call_log_in(answer))
 
     async def _control(self, path: str, body: Any, *, what: str) -> dict[str, Any]:
         """Post `body` to the control route `path` and return its answer, retrying transport
