@@ -4,7 +4,7 @@ import asyncio
 from collections.abc import Callable, Mapping
 from collections.abc import Sequence as Values
 from contextlib import AsyncExitStack
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
 from types import TracebackType
@@ -16,7 +16,7 @@ from tinker_cookbook.rl.metrics import compute_kl_sample_train
 
 from shipyard.groups import Sequence
 from shipyard.models.clients import CLIENTS, Client, client_for, forgo, place
-from shipyard.models.clients.tinker import datum
+from shipyard.models.clients.tinker import Custom, CustomLoss, datum
 from shipyard.models.endpoints import LaneEndpoint, ProviderEndpoint, ProxyEndpoint
 from shipyard.run.costs import Spend
 
@@ -36,6 +36,9 @@ class Trained:
     kl_v1: float | None
     kl_v2: float | None
     entropy: float | None
+    #: What a loss of the recipe's own measured, each metric its mean over the passes; empty for
+    #: one of Tinker's.
+    metrics: dict[str, float] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -147,12 +150,14 @@ class Session:
         logprobs: Mapping[Sequence, Values[float] | None],
         adam: tinker.AdamParams,
         rate: float,
-        loss: str,
+        loss: str | CustomLoss,
         loss_config: Mapping[str, float] | None,
     ) -> Trained:
         """Train the model on each part in turn, a pass and an optimizer step each: every
         sequence at its advantages, its ratio taken against its `logprobs`, None for a loss that
-        takes no ratio. The drift is measured on the sequences that have logprobs."""
+        takes no ratio. The drift is measured on the sequences that have logprobs. A loss of the
+        recipe's own is handed each part's datums, which hold those three and the `mask` of the
+        targets, with the logprobs at their targets."""
         datums = [
             [
                 datum(
@@ -165,7 +170,8 @@ class Session:
             for part in parts
         ]
         flat = [one for part in datums for one in part]
-        trained = await self.client.fit(datums, adam, rate, loss, loss_config)
+        chosen = Custom(loss) if callable(loss) else loss
+        trained = await self.client.fit(datums, adam, rate, chosen, loss_config)
         tokens = sum(int(one.model_input.length) for one in flat)
         self.count(train=tokens)
         measured = [
@@ -181,6 +187,7 @@ class Session:
             kl_v1=drift.get("optim/kl_sample_train_v1"),
             kl_v2=drift.get("optim/kl_sample_train_v2"),
             entropy=drift.get("optim/entropy"),
+            metrics=chosen.mean() if isinstance(chosen, Custom) else {},
         )
 
     async def publishable(self) -> None:

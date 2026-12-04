@@ -22,7 +22,8 @@ from shipyard.jobs.harnesses import Harness  # noqa: E402
 from shipyard.model import Model  # noqa: E402
 from shipyard.models.clients import CLIENTS, client_for  # noqa: E402
 from shipyard.models.clients.baseten import BASETEN, BasetenClient, Runs  # noqa: E402
-from shipyard.models.clients.tinker import SERVE_TTL, datum  # noqa: E402
+from shipyard.models.clients.tinker import SERVE_TTL, Custom, datum  # noqa: E402
+from tests.test_losses import reinforce  # noqa: E402
 
 TRIAL = Trial("j", Path("t"), Harness(name="pi"), Path("t"))
 STATE = "bt://loops:r1/weights/step-3"
@@ -32,7 +33,7 @@ STATE = "bt://loops:r1/weights/step-3"
 class FakeFuture:
     value: Any
 
-    async def result_async(self) -> Any:
+    async def result_async(self, timeout: float | None = None) -> Any:
         return self.value
 
 
@@ -49,12 +50,14 @@ class FakeRun:
     sent: list[Any] = field(default_factory=list)
     ended: list[str] = field(default_factory=list)
 
-    def _scored(self, data: list[Any]) -> Any:
+    def _scored(self, data: list[Any], config: Any = None) -> Any:
         rows = [
             {"logprobs": loops.TensorData.from_list([self.trained] * one.model_input.length)}
             for one in data
         ]
-        return FakeFuture(SimpleNamespace(loss_fn_outputs=rows))
+        # Loops says so when it sums a pass's loss over the tokens, as a custom loss needs.
+        summed = {"skip_token_normalization": 1.0} if config else {}
+        return FakeFuture(SimpleNamespace(loss_fn_outputs=rows, metrics=summed))
 
     async def forward_backward_async(
         self, data: list[Any], loss_fn: str, loss_fn_config: Any = None
@@ -63,10 +66,10 @@ class FakeRun:
         self.sent.extend(data)
         return self._scored(data)
 
-    async def forward_async(self, data: list[Any], loss_fn: str) -> Any:
-        self.calls.append(("forward", loss_fn))
+    async def forward_async(self, data: list[Any], loss_fn: str, loss_fn_config: Any = None) -> Any:
+        self.calls.append(("forward", loss_fn, *([loss_fn_config] if loss_fn_config else [])))
         self.sent.extend(data)
-        return self._scored(data)
+        return self._scored(data, loss_fn_config)
 
     async def optim_step_async(self, adam_params: Any) -> Any:
         self.calls.append(("optim_step", adam_params))
@@ -94,6 +97,13 @@ class FakeRun:
 
     async def aclose(self) -> None:
         self.ended.append("closed")
+
+
+class Customized(FakeRun):
+    """Fake Loops run that trains a custom loss by Loops's own code, over its fake passes."""
+
+    forward_backward_custom_async = loops.TrainingClient.forward_backward_custom_async
+    _get_custom_loss_forward_data = loops.TrainingClient._get_custom_loss_forward_data
 
 
 @dataclass
@@ -279,6 +289,29 @@ async def test_a_step_reaches_loops_as_its_own_datums_and_adam_settings() -> Non
         assert isinstance(params, loops.AdamParams)
         assert (params.learning_rate, params.beta1, params.beta2) == (2e-5, 0.9, 0.95)
         assert (params.eps, params.weight_decay, params.grad_clip_norm) == (1e-8, 0.1, 1.0)
+
+
+async def test_a_loss_of_the_recipes_own_trains_through_loops_custom_pass() -> None:
+    """Loops's own code reads the logprobs, summed over the tokens, and sends minus the loss's
+    gradient as the weights: each target at its advantage, for the policy gradient."""
+    client, fake = _client(FakeLoops(run=Customized()))
+    await client.open()
+    adam = tinker.AdamParams(beta1=0.9, beta2=0.95, eps=1e-8)
+    own = Custom(reinforce)
+    trained = await client.fit([[_datum(), _datum(6)], [_datum()]], adam, 2e-5, own, None)
+    assert trained == [pytest.approx([-0.3] * n) for n in (3, 5, 3)]
+    kinds = [call[0] for call in fake.run.calls]
+    assert kinds == ["forward", "forward_backward", "optim_step"] * 2
+    assert fake.run.calls[0][1:] == ("cross_entropy", {"skip_token_normalization": True})
+    assert fake.run.calls[1][1:] == ("cross_entropy", {"skip_token_normalization": True})
+    read, backward = fake.run.sent[0], fake.run.sent[2]
+    assert isinstance(read, loops.Datum) and set(read.loss_fn_inputs) == {
+        "target_tokens",
+        "weights",
+    }
+    assert read.loss_fn_inputs["weights"].data == [0.0, 0.0, 0.0]
+    assert backward.loss_fn_inputs["weights"].data == [0.0, 1.0, -1.0], "each at its advantage"
+    assert own.metrics == [{"sequences": 2.0, "total": 0.0}, {"sequences": 1.0, "total": 0.0}]
 
 
 async def test_scoring_a_trained_model_is_one_cross_entropy_pass() -> None:
