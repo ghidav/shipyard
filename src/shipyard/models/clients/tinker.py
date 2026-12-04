@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import logging
 import os
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from collections.abc import Sequence as Values
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from statistics import fmean
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
@@ -68,8 +70,25 @@ LOSSES: dict[str, Loss] = {
 }
 
 
-def check_loss(loss: str, settings: Mapping[str, float] | None) -> None:
-    """Raise `ValueError` unless `loss` is one of Tinker's and takes each of `settings`."""
+#: A loss of the recipe's own, as Tinker's `forward_backward_custom` takes one: given the datums
+#: of a training pass and the logprob the model being trained gives each of their targets,
+#: return a scalar to minimize, differentiable in those logprobs, and metrics of it.
+CustomLoss = Callable[
+    [list[tinker.Datum], list[torch.Tensor]], tuple[torch.Tensor, Mapping[str, float]]
+]
+
+
+def check_loss(loss: str | CustomLoss, settings: Mapping[str, float] | None) -> None:
+    """Raise `ValueError` unless `loss` is one of Tinker's and takes each of `settings`, or a
+    loss of the recipe's own, which takes none: it holds its own."""
+    if callable(loss):
+        if settings:
+            got = ", ".join(sorted(settings))
+            raise ValueError(
+                f"a loss of the recipe's own takes no loss_config; got {got}: hold them in the "
+                "loss, as functools.partial does"
+            )
+        return
     known = LOSSES.get(loss)
     if known is None:
         raise ValueError(f"no loss {loss!r}: the losses are {', '.join(LOSSES)}")
@@ -77,6 +96,19 @@ def check_loss(loss: str, settings: Mapping[str, float] | None) -> None:
     if unknown:
         takes = ", ".join(sorted(known.settings)) or "no settings"
         raise ValueError(f"the {loss} loss takes {takes}; got {', '.join(unknown)}")
+
+
+def reads(loss: str | CustomLoss) -> tuple[str, ...]:
+    """Return the inputs `loss` reads beside `target_tokens`. A loss of the recipe's own is
+    handed every one, the logprobs its ratio would be taken against among them."""
+    return LOSSES[loss].reads if isinstance(loss, str) else (*_RATIO, "mask")
+
+
+def loss_name(loss: str | CustomLoss) -> str:
+    """Return the name a step's row gives `loss`: Tinker's, or the function's own."""
+    while isinstance(loss, functools.partial):
+        loss = loss.func
+    return loss if isinstance(loss, str) else getattr(loss, "__name__", type(loss).__name__)
 
 
 def starts_from(checkpoint: str | None, *, trains: bool) -> None:
@@ -209,19 +241,26 @@ class TinkerClient:
         parts: Values[Values[tinker.Datum]],
         adam: tinker.AdamParams,
         rate: float,
-        loss_fn: str,
+        loss_fn: str | Custom,
         loss_config: Mapping[str, float] | None,
     ) -> list[list[float]]:
         """Run a training pass and an optimizer step on each part in turn, at learning rate
         `rate`, and return each datum's logprobs; each part is submitted before the one before
-        it is read, so Tinker runs them back to back."""
+        it is read, so Tinker runs them back to back. A loss of the recipe's own trains through
+        `forward_backward_custom`: a forward pass reads the logprobs, the loss and its gradient
+        are taken here, and a backward pass weighs each target by that gradient."""
         params = adam.model_copy(update={"learning_rate": rate})
         config = dict(loss_config or {}) or None
 
         async def submit(part: Values[tinker.Datum]) -> tuple[Any, Any]:
-            forward = await self.client.forward_backward_async(
-                [sent(one, loss_fn) for one in part], loss_fn=loss_fn, loss_fn_config=config
-            )
+            if isinstance(loss_fn, Custom):
+                forward = await self.client.forward_backward_custom_async(
+                    [custom(one) for one in part], loss_fn.on(part)
+                )
+            else:
+                forward = await self.client.forward_backward_async(
+                    [sent(one, loss_fn) for one in part], loss_fn=loss_fn, loss_fn_config=config
+                )
             return forward, await self.client.optim_step_async(params)
 
         trained: list[list[float]] = []
@@ -399,6 +438,56 @@ def sent(datum: tinker.Datum, loss: str) -> tinker.Datum:
     held = {**datum.loss_fn_inputs, "weights": datum.loss_fn_inputs["advantages"]}
     inputs = {key: held[key] for key in ("target_tokens", *LOSSES[loss].reads)}
     return tinker.Datum(model_input=datum.model_input, loss_fn_inputs=inputs)
+
+
+def custom(datum: tinker.Datum) -> tinker.Datum:
+    """Return the datum as a training pass of a loss of the recipe's own sends it: its targets
+    at weight 0, as each provider's SDK fills in a datum of targets alone. The SDK reads their
+    logprobs, then sends the loss's gradient in them as the weights; the rest stays here, for
+    `Custom.on` to hand the loss."""
+    zero = TensorData.from_torch(torch.zeros(datum.model_input.length))
+    targets = datum.loss_fn_inputs["target_tokens"]
+    return tinker.Datum(
+        model_input=datum.model_input, loss_fn_inputs={"target_tokens": targets, "weights": zero}
+    )
+
+
+@dataclass
+class Custom:
+    """A loss of the recipe's own, as a training pass runs it on any provider: on the datums
+    `update` made, and on logprobs at their targets alone. It keeps what each call measured."""
+
+    loss: CustomLoss
+    #: The metrics each call returned, in the order of the calls.
+    metrics: list[dict[str, float]] = field(default_factory=list)
+
+    def on(self, data: Values[tinker.Datum]) -> CustomLoss:
+        """Return the loss as a provider's SDK calls it on one part, sent as `custom` sends
+        it. Whatever datums the SDK hands it, which are `data` in the SDK's own types and
+        stripped, the loss is handed `data`; and logprobs of 0 off each datum's `mask`, where a
+        provider may score a token or leave it masked."""
+        held = list(data)
+
+        def called(
+            stripped: Any, logprobs: list[torch.Tensor]
+        ) -> tuple[torch.Tensor, dict[str, float]]:
+            if len(logprobs) != len(held):
+                raise ValueError(f"{len(held)} datums were sent and {len(logprobs)} scored")
+            targeted = [
+                torch.where(one.loss_fn_inputs["mask"].to_torch() > 0, scored, 0.0)
+                for one, scored in zip(held, logprobs, strict=True)
+            ]
+            value, metrics = self.loss(held, targeted)
+            measured = {key: float(one) for key, one in metrics.items()}
+            self.metrics.append(measured)
+            return value, measured
+
+        return called
+
+    def mean(self) -> dict[str, float]:
+        """Return each metric's mean over the calls that measured it."""
+        keys = dict.fromkeys(key for one in self.metrics for key in one)
+        return {key: fmean(one[key] for one in self.metrics if key in one) for key in keys}
 
 
 async def _server_has(service: Any, base_model: str, *, trains: bool = True) -> None:

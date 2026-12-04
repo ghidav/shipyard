@@ -119,7 +119,26 @@ Scoring sets the **advantages**: a number per target token of each sequence, whi
 `await self.update(model, groups, loss=..., loss_config=...)` trains `model` on every sequence with advantages, then serves its new weights, which every call that starts from then on takes, an evaluation's excepted. It returns what it trained, or None when nothing was scored. Pass it every group the step took, the ones it drops included: the step's row counts what it was passed, scored or not.
 
 - `loss`: `importance_sampling` (the default); `ppo` and `cispo`, which take `clip_low_threshold` and `clip_high_threshold`, bounds on the ratio itself such as 0.8 and 1.2; `dro`, which takes `beta`; `cross_entropy`, which weighs each target by its advantage: supervised fine-tuning, with advantage 1 on what to imitate.
+- `loss` may also be a loss of your own, on every provider: a function `(data, logprobs) -> (loss, metrics)`, as Tinker's `forward_backward_custom` takes one, that returns a scalar to minimize, differentiable in `logprobs`. `data` holds a datum per sequence of the training pass, whose `loss_fn_inputs` hold, per position, `target_tokens`, `logprobs` (what the ratio is taken against: the sampler's), `advantages` and `mask` (1 at the targets); `logprobs` holds, per datum, the logprob the model being trained gives each position, 0 off the targets. It takes no `loss_config`: bind its settings with `functools.partial`. Its metrics go in the step's row as `loss_<name>`. Each pass costs a forward pass more than a built-in loss's.
 - `[recipe] substeps`: optimizer steps per update, each on a share of the groups, whole groups each; the model's `learning_rate` and `warmup`; `ADAM = tinker.AdamParams(...)` as a class attribute.
+
+A sequence-level ratio, as GSPO takes, is one no built-in loss has:
+
+```python
+def gspo(data, logprobs, eps=3e-4):
+    """GSPO: a sequence's ratio is its tokens' mean, clipped as one, at its mean advantage."""
+    ratios, advantages = [], []
+    for datum, new in zip(data, logprobs, strict=True):
+        inputs = {key: value.to_torch() for key, value in datum.loss_fn_inputs.items()}
+        mask, tokens = inputs["mask"], inputs["mask"].sum().clamp(min=1)
+        ratios.append(((new - inputs["logprobs"]) * mask).sum().div(tokens).exp())
+        advantages.append((inputs["advantages"] * mask).sum() / tokens)
+    ratio, advantage = torch.stack(ratios), torch.stack(advantages)
+    clipped = ratio.clamp(1 - eps, 1 + eps)
+    return -torch.min(ratio * advantage, clipped * advantage).sum(), {"ratio": ratio.mean().item()}
+
+await self.update(self.agent, groups, loss=functools.partial(gspo, eps=4e-4))
+```
 
 Update each model in training once a step: each call takes its optimizer steps, serves new weights and advances the warmup. The loss sums over tokens, so a long sequence weighs more than a short one; to weigh every group the same, scale its advantages, as dapo's `step` does. The ratio is taken against the sampler's logprobs, which the proxy recorded as the model sampled. `cross_entropy` takes no ratio, so nothing is scored first: a model trains on another's sequences at the cost of the training pass alone, as `rft-async` does with a teacher's.
 
@@ -167,7 +186,7 @@ A task can carry a `hooks.py` beside its `task.toml`: code the run executes on t
 
 ### The step's row
 
-`metrics.jsonl` holds a row per step, counting the groups the step passed to `update`, wherever they were rolled out: `trained`, `jobs` (the jobs they came from), `groups`, `trials`, `graded`, `masked`, `uniform` (groups with graded trials and nothing to train), `sequences`, `reward_mean`, `reward_spread`, `sampled_mean`, and the update's `train_tokens`, `kl_v1`, `kl_v2`, `entropy`, `learning_rate`, `substeps`, `loss` and `update_seconds`; a step that trained several models prefixes each one's update fields with its role. After an evaluation it holds `eval_` fields, and then `self.metrics`, which starts empty each step; a key that matches one of these is written as `recipe_<key>`.
+`metrics.jsonl` holds a row per step, counting the groups the step passed to `update`, wherever they were rolled out: `trained`, `jobs` (the jobs they came from), `groups`, `trials`, `graded`, `masked`, `uniform` (groups with graded trials and nothing to train), `sequences`, `reward_mean`, `reward_spread`, `sampled_mean`, and the update's `train_tokens`, `kl_v1`, `kl_v2`, `entropy`, `learning_rate`, `substeps`, `loss` and `update_seconds`, and the metrics of a loss of your own as `loss_<name>`; a step that trained several models prefixes each one's update fields with its role. After an evaluation it holds `eval_` fields, and then `self.metrics`, which starts empty each step; a key that matches one of these is written as `recipe_<key>`.
 
 `jobs.jsonl` holds a row per rollout, under the step it ran in, with `weights`: the weights that answered its calls, in the order the model published them. An evaluation's name the weights it measured.
 

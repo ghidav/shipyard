@@ -11,10 +11,11 @@ from functools import partial
 from typing import TYPE_CHECKING, Any
 
 import tinker
+import torch
 from tinker import TensorData
 
 from harness_proxy.backends.together import PREFIX, wire_input
-from shipyard.models.clients.tinker import lora_rank, sent, shifted
+from shipyard.models.clients.tinker import Custom, CustomLoss, custom, lora_rank, sent, shifted
 
 if TYPE_CHECKING:
     import httpx
@@ -301,30 +302,63 @@ class TogetherClient:
         parts: Values[Values[tinker.Datum]],
         adam: tinker.AdamParams,
         rate: float,
-        loss_fn: str,
+        loss_fn: str | Custom,
         loss_config: Mapping[str, float] | None,
     ) -> list[list[float]]:
         """Run a training pass and an optimizer step on each part in turn, at learning rate
-        `rate`, and return each datum's logprobs; Together runs one operation at a time."""
+        `rate`, and return each datum's logprobs; Together runs one operation at a time. A loss
+        of the recipe's own trains as Together's own Tinker client trains one: a forward pass
+        reads the logprobs, the loss and its gradient are taken here, and Together's custom
+        forward-backward takes that gradient as it is."""
         session = await self._session()
-        chosen, params = loss(loss_fn, loss_config), adam_params(adam, rate)
+        params = adam_params(adam, rate)
         trained: list[list[float]] = []
         for part in parts:
-            result = await self._one_with_data(
-                partial(
-                    session.trainer.forward_backward_async,
-                    samples=[sample(one, loss_fn) for one in part],
-                    loss=chosen,
-                    return_loss_fn_outputs=True,
-                    timeout=OPERATION_SECONDS,
+            if isinstance(loss_fn, Custom):
+                trained += await self._custom_pass(session, part, loss_fn)
+            else:
+                result = await self._one_with_data(
+                    partial(
+                        session.trainer.forward_backward_async,
+                        samples=[sample(one, loss_fn) for one in part],
+                        loss=loss(loss_fn, loss_config),
+                        return_loss_fn_outputs=True,
+                        timeout=OPERATION_SECONDS,
+                    )
                 )
-            )
-            trained += [_floats(row.tensors["logprobs"].data) for row in result.loss_fn_outputs]
+                trained += [_floats(row.tensors["logprobs"].data) for row in result.loss_fn_outputs]
             await self._one(
                 session.trainer.optim_step_async(adam_params=params, timeout=OPERATION_SECONDS)
             )
             self.moved = True
         return trained
+
+    async def _custom_pass(
+        self, session: Any, part: Values[tinker.Datum], loss_fn: Custom
+    ) -> list[list[float]]:
+        """Run a training pass of a loss of the recipe's own on `part`, and return each datum's
+        logprobs, which its forward pass read."""
+        stripped = [custom(one) for one in part]
+        scored = await self._one_with_data(
+            partial(
+                session.trainer.forward_async,
+                samples=[scoring(one) for one in stripped],
+                loss={"type": "LOSS_TYPE_CROSS_ENTROPY"},
+                return_loss_fn_outputs=True,
+                timeout=OPERATION_SECONDS,
+            )
+        )
+        logprobs = [_floats(row.tensors["logprobs"].data) for row in scored.loss_fn_outputs]
+        found = gradients(loss_fn.on(part), stripped, logprobs)
+        await self._one_with_data(
+            partial(
+                session.trainer.custom_forward_backward_async,
+                samples=[wired(one) for one in stripped],
+                gradients=found,
+                timeout=OPERATION_SECONDS,
+            )
+        )
+        return logprobs
 
     async def compute_logprobs(
         self, sequences: Values[Sequence]
@@ -335,9 +369,8 @@ class TogetherClient:
         for one in sequences:
             read, target_tokens = shifted(one.tokens, one.images)
             read_tokens += int(read.length)
-            ones = TensorData(data=[1.0] * read.length, dtype="float32")
-            inputs = {"target_tokens": tensor(target_tokens), "weights": tensor(ones)}
-            samples.append({"model_input": wire_input(read), "loss_fn_inputs": inputs})
+            targets = {"target_tokens": target_tokens}
+            samples.append(scoring(tinker.Datum(model_input=read, loss_fn_inputs=targets)))
         session = await self._session()
         result = await self._one_with_data(
             partial(
@@ -581,11 +614,43 @@ def unsent(request: httpx.Request) -> bool:
 
 def sample(datum: tinker.Datum, loss: str) -> dict[str, Any]:
     """Return a Tinker datum as Together's training sample for `loss`, sent as on Tinker."""
-    read = sent(datum, loss)
+    return wired(sent(datum, loss))
+
+
+def wired(datum: tinker.Datum) -> dict[str, Any]:
+    """Return a Tinker datum as Together's sample: its input, and each loss input."""
     return {
-        "model_input": wire_input(read.model_input),
-        "loss_fn_inputs": {key: tensor(value) for key, value in read.loss_fn_inputs.items()},
+        "model_input": wire_input(datum.model_input),
+        "loss_fn_inputs": {key: tensor(value) for key, value in datum.loss_fn_inputs.items()},
     }
+
+
+def scoring(datum: tinker.Datum) -> dict[str, Any]:
+    """Return a datum's targets as Together's sample for a forward pass that reads their
+    logprobs: each at weight 1, since Together answers a target of weight 0 with logprob 0."""
+    ones = TensorData(data=[1.0] * datum.model_input.length, dtype="float32")
+    targets = datum.loss_fn_inputs["target_tokens"]
+    inputs = {"target_tokens": targets, "weights": ones}
+    return wired(tinker.Datum(model_input=datum.model_input, loss_fn_inputs=inputs))
+
+
+def gradients(
+    loss: CustomLoss, data: list[tinker.Datum], logprobs: list[list[float]]
+) -> list[dict[str, Any]]:
+    """Return the gradient of a loss of the recipe's own in each datum's `logprobs`, as
+    Together's custom forward-backward takes it, d loss / d logprob as it is, with `data` as
+    the loss is sent them."""
+    leaves = [torch.tensor(one, dtype=torch.float32, requires_grad=True) for one in logprobs]
+    value, _ = loss(data, leaves)
+    if not isinstance(value, torch.Tensor) or value.ndim != 0:
+        raise ValueError(f"a loss of the recipe's own returns a scalar tensor; got {value!r}")
+    value.backward()
+    found: list[dict[str, Any]] = []
+    for leaf in leaves:
+        if leaf.grad is None:
+            raise ValueError("No gradient computed for logprob tensor")  # as Tinker's SDK says
+        found.append({"data": leaf.grad.tolist(), "dtype": "D_TYPE_FLOAT32"})
+    return found
 
 
 def tensor(value: TensorData) -> dict[str, Any]:
