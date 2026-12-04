@@ -16,6 +16,9 @@ import tinker
 
 sdk = pytest.importorskip("fireworks.training.sdk")
 
+from fireworks.training.sdk._core.lib.public_interfaces.training_client import (  # noqa: E402
+    TrainingClient as Trained,
+)
 from fireworks.training.sdk.sampling import (  # noqa: E402 - after the optional SDK is found
     SampledCompletion,
     SampledRequestResult,
@@ -30,7 +33,8 @@ from shipyard.jobs.harnesses import Harness  # noqa: E402
 from shipyard.model import Model  # noqa: E402
 from shipyard.models.clients import CLIENTS, client_for  # noqa: E402
 from shipyard.models.clients.fireworks import FIREWORKS, FireworksClient, Runs  # noqa: E402
-from shipyard.models.clients.tinker import datum  # noqa: E402
+from shipyard.models.clients.tinker import Custom, datum  # noqa: E402
+from tests.test_losses import reinforce  # noqa: E402
 
 TRIAL = Trial("j", Path("t"), Harness(name="pi"), Path("t"))
 ID = "accounts/fireworks/models/qwen3-8b"
@@ -50,7 +54,7 @@ RECORD = {
 class FakeFuture:
     value: Any
 
-    async def result_async(self) -> Any:
+    async def result_async(self, timeout: float | None = None) -> Any:
         return self.value
 
 
@@ -72,7 +76,7 @@ class FakeRun:
             }
             for one in data
         ]
-        return FakeFuture(SimpleNamespace(loss_fn_outputs=rows))
+        return FakeFuture(SimpleNamespace(loss_fn_outputs=rows, metrics={}))
 
     async def forward_backward_async(
         self, data: list[Any], loss_fn: str, loss_fn_config: Any = None
@@ -81,7 +85,7 @@ class FakeRun:
         self.sent.extend(data)
         return self._scored(data)
 
-    async def forward_async(self, data: list[Any], loss_fn: str) -> Any:
+    async def forward_async(self, data: list[Any], loss_fn: str, loss_fn_config: Any = None) -> Any:
         self.calls.append(("forward", loss_fn))
         self.sent.extend(data)
         return self._scored(data)
@@ -101,6 +105,16 @@ class FakeRun:
     async def load_state_with_optimizer_async(self, path: str) -> Any:
         self.calls.append(("load_state_with_optimizer", path))
         return FakeFuture(SimpleNamespace())
+
+
+class Customized(FakeRun):
+    """Fake training client that trains a custom loss by the SDK's own code, over its fake
+    passes."""
+
+    forward_backward_custom_async = Trained.forward_backward_custom_async
+    _get_custom_loss_forward_data = Trained._get_custom_loss_forward_data
+    #: What the SDK's futures run on; a pass awaited asynchronously needs none.
+    holder = None
 
 
 @dataclass
@@ -298,6 +312,24 @@ async def test_a_step_reaches_fireworks_as_its_own_datums_and_adam_settings() ->
         assert isinstance(params, sdk.AdamParams)
         assert (params.learning_rate, params.beta1, params.beta2) == (2e-5, 0.9, 0.95)
         assert (params.eps, params.weight_decay, params.grad_clip_norm) == (1e-8, 0.1, 1.0)
+
+
+async def test_a_loss_of_the_recipes_own_trains_through_fireworks_custom_pass() -> None:
+    """The SDK's own code reads the logprobs and sends minus the loss's gradient as the
+    weights: each target at its advantage, for the policy gradient."""
+    client, fake = _client(FakeSession(run=Customized()))
+    await client.open()
+    adam = tinker.AdamParams(beta1=0.9, beta2=0.95, eps=1e-8)
+    own = Custom(reinforce)
+    trained = await client.fit([[_datum(), _datum(6)], [_datum()]], adam, 2e-5, own, None)
+    assert trained == [pytest.approx([-0.3] * n) for n in (3, 5, 3)]
+    kinds = [call[0] for call in fake.run.calls]
+    assert kinds == ["forward", "forward_backward", "optim_step"] * 2
+    read, backward = fake.run.sent[0], fake.run.sent[2]
+    assert isinstance(read, sdk.Datum) and set(read.loss_fn_inputs) == {"target_tokens", "weights"}
+    assert read.loss_fn_inputs["weights"].tolist() == [0.0, 0.0, 0.0]
+    assert backward.loss_fn_inputs["weights"].tolist() == [0.0, 1.0, -1.0], "at its advantage"
+    assert own.metrics == [{"sequences": 2.0, "total": 0.0}, {"sequences": 1.0, "total": 0.0}]
 
 
 async def test_scoring_a_trained_model_is_one_cross_entropy_pass() -> None:

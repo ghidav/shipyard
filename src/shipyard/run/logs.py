@@ -217,6 +217,8 @@ class Logs:
             **(next(iter(trained.values())) if len(trained) == 1 else {}),
         }
         kept = {key: value for key in ROW if (value := row.get(key)) is not None}
+        if len(trained) == 1:  # the metrics of a loss of the recipe's own, after the row's
+            kept |= {key: value for key, value in row.items() if key.startswith("loss_")}
         if len(trained) > 1:
             for role, fields in trained.items():
                 kept |= {f"{role}_{key}": value for key, value in fields.items()}
@@ -253,10 +255,13 @@ def _known(about: Mapping[str, Any]) -> dict[str, Any]:
 
 def _fields(update: Any) -> dict[str, Any]:
     """Return an update's fields as a step's row holds them: all but its role, and those with a
-    value."""
-    return {
-        key: value for key, value in vars(update).items() if key != "role" and value is not None
+    value; the metrics of a loss of the recipe's own each as `loss_<name>`."""
+    fields = {
+        key: value
+        for key, value in vars(update).items()
+        if key not in ("role", "loss_metrics") and value is not None
     }
+    return fields | {f"loss_{key}": value for key, value in update.loss_metrics.items()}
 
 
 def tally(groups: Sequence[Group]) -> dict[str, Any]:

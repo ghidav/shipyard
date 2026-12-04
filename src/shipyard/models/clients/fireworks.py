@@ -145,6 +145,13 @@ class Trainer:
             [wire_datum(one) for one in data], loss_fn, loss_fn_config
         )
 
+    async def forward_backward_custom_async(self, data: Any, loss_fn: Any) -> Any:
+        """Train with a loss of the recipe's own: Fireworks reads the logprobs in a forward
+        pass, which is awaited here, then sends the loss's gradient in a backward pass."""
+        return await self.client.forward_backward_custom_async(
+            [wire_datum(one) for one in data], loss_fn
+        )
+
     async def forward_async(self, data: Any, loss_fn: str) -> Any:
         return await self.client.forward_async([wire_datum(one) for one in data], loss_fn)
 
