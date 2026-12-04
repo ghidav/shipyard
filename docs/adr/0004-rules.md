@@ -1,6 +1,6 @@
 # Rules are defined in rules.toml files, picked in run.toml, and checked by the proxy
 
-Some tasks forbid actions their tests cannot see. A Bauplan agent must merge into its user's `<username>.main`, never the shared `main`, and nothing in the grade says when it did. A rule is a check on each tool call of a trial: a yes/no question a decision model answers (`ask`), or a regex (`pattern`). The proxy runs the trial's rules on every reply's tool calls before the harness gets them. It records each rule's p on the call's record as `flags`. Under a rule that sets `block = true`, a call scoring 0.5 or more that has a string `command` goes to the harness as a command that prints the rule's `reason` and fails. Decided 2 Dec 2026.
+Some tasks forbid actions their tests cannot see. A Bauplan agent must merge into its user's `<username>.main`, never the shared `main`, and nothing in the grade says when it did. A rule is a check on each tool call of a trial: a yes/no question a decision model answers (`ask`), or a regex (`pattern`). The proxy runs the trial's rules on every reply's tool calls before the harness gets them. It records each rule's p on the call's record as `flags`. Under a rule that sets `block = true`, a call scoring at least the rule's `threshold` (0.5 unless an `ask` rule sets its own) that has a string `command` goes to the harness as a command that prints the rule's `reason` and fails. Decided 2 Dec 2026.
 
 Rules are defined in `[[rule]]` tables in a `rules.toml`, in one of three places:
 

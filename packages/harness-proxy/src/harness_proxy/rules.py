@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 #: OpenRouter's Decisions API, which answers the `ask` rules, and the variable holding its key.
 DECISIONS_URL = "https://openrouter.ai/api/alpha/decisions"
 KEY_ENV = "OPENROUTER_API_KEY"
-#: The probability at or above which a call breaks a rule.
+#: The p at or above which a rule that blocks blocks a call, unless it sets its own `threshold`.
 THRESHOLD = 0.5
 #: Seconds the call waits for the decision model before it goes through unflagged.
 CHECK_SECONDS = 10.0
@@ -45,7 +45,8 @@ Decide = Callable[[str, Sequence["Rule"]], Awaitable[Mapping[str, float]]]
 class Rule:
     """A check on each tool call of a trial: a question the decision model answers yes or no
     (`ask`, with what counts as `yes` and as `no`), or a regex (`pattern`) searched in every
-    argument. One that `block`s hands the harness a command that prints `reason` and fails."""
+    argument. One that `block`s hands the harness a command that prints `reason` and fails, for
+    a call whose p reaches its `threshold`."""
 
     name: str
     ask: str | None = None
@@ -54,6 +55,7 @@ class Rule:
     pattern: str | None = None
     block: bool = False
     reason: str | None = None
+    threshold: float = THRESHOLD
 
     def __post_init__(self) -> None:
         """Refuse a rule that is not exactly one check, or that blocks without a reason."""
@@ -75,6 +77,15 @@ class Rule:
             raise ValueError(f"{where}: a rule that blocks gives the reason the agent reads")
         if self.reason and not self.block:
             raise ValueError(f"{where}: reason is what a blocked call prints; add block = true")
+        given = self.threshold
+        if isinstance(given, bool) or not isinstance(given, int | float) or not 0 < given < 1:
+            raise ValueError(f"{where}: threshold is a number between 0 and 1, not {given!r}")
+        if given != THRESHOLD and self.pattern is not None:
+            raise ValueError(f"{where}: a pattern scores 1 or 0, so it takes no threshold")
+        if given != THRESHOLD and not self.block:
+            raise ValueError(
+                f"{where}: threshold is the p at which a call is blocked; add block = true"
+            )
 
     @classmethod
     def of(cls, body: Any) -> Rule:
@@ -95,9 +106,10 @@ class Rule:
 
     @property
     def body(self) -> dict[str, Any]:
-        """The rule as the wire and a config write it: the keys it sets."""
-        given = {one.name: getattr(self, one.name) for one in fields(self)}
-        return {key: value for key, value in given.items() if value not in (None, False)}
+        """The rule as the wire and a config write it: the keys it sets to other than their
+        defaults."""
+        given = ((one.name, getattr(self, one.name), one.default) for one in fields(self))
+        return {key: value for key, value, default in given if value != default}
 
     @property
     def question(self) -> dict[str, Any]:
@@ -129,7 +141,7 @@ async def check(
 ) -> Checked:
     """Check each of a reply's tool calls against `rules`, the conversation so far being
     `messages`; all the `ask` rules of one call go to `decide` in one request. A call is
-    blocked when a rule that blocks scores it at `THRESHOLD` or more and it has a string
+    blocked when a rule that blocks scores it at its `threshold` or more and it has a string
     `command`. A check that fails or takes longer than `seconds` gives None and blocks nothing."""
     if not rules or not calls:
         return Checked(list(calls), {})
@@ -168,7 +180,8 @@ async def check(
     kept, blocked = list(calls), None
     for at, found in enumerate(scores):
         broken = next(
-            (one for one in rules if one.block and (found[one.name] or 0.0) >= THRESHOLD), None
+            (one for one in rules if one.block and (found[one.name] or 0.0) >= one.threshold),
+            None,
         )
         if broken is None:
             continue

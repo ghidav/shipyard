@@ -16,4 +16,5 @@
 # A rule gives `ask` (a yes/no question for [proxy] rules_model, with `yes` and `no` saying
 # what counts as each if needed) or `pattern` (a regex searched in every argument of a call).
 # With `block = true`, a call that breaks it and has a `command` runs one that prints
-# `reason` and fails instead.
+# `reason` and fails instead. An `ask` rule that blocks does so at p 0.5 or more, or at its
+# own `threshold`, between 0 and 1. Records keep the p either way.

@@ -78,6 +78,15 @@ class Asked:
         ({"name": "r", "pattern": "x", "tool": "Bash"}, "names ['tool']"),
         ({"name": "two words", "pattern": "x"}, "a name is"),
         ({"name": "r", "pattern": "x", "block": "yes"}, "true or false"),
+        ({"name": "r", "ask": "?", "block": True, "reason": "no", "threshold": 1.0}, "0 and 1"),
+        ({"name": "r", "ask": "?", "block": True, "reason": "no", "threshold": 0}, "0 and 1"),
+        ({"name": "r", "ask": "?", "block": True, "reason": "no", "threshold": "0.8"}, "0 and 1"),
+        ({"name": "r", "ask": "?", "block": True, "reason": "no", "threshold": True}, "0 and 1"),
+        (
+            {"name": "r", "pattern": "x", "block": True, "reason": "no", "threshold": 0.8},
+            "takes no threshold",
+        ),
+        ({"name": "r", "ask": "?", "threshold": 0.8}, "the p at which a call is blocked"),
         ("r", "a rule is a table"),
     ],
 )
@@ -88,7 +97,13 @@ def test_a_rule_is_one_check_and_blocks_only_with_a_reason(body: Any, says: str)
 
 def test_a_rule_reads_back_from_its_body_and_asks_with_its_criteria() -> None:
     asking = Rule(
-        "m", ask="Does it merge?", yes="It merges.", no="It does not.", block=True, reason="no"
+        "m",
+        ask="Does it merge?",
+        yes="It merges.",
+        no="It does not.",
+        block=True,
+        reason="no",
+        threshold=0.8,
     )
     assert Rule.of(asking.body) == asking
     assert asking.body == {
@@ -98,7 +113,14 @@ def test_a_rule_reads_back_from_its_body_and_asks_with_its_criteria() -> None:
         "no": "It does not.",
         "block": True,
         "reason": "no",
+        "threshold": 0.8,
     }
+    assert Rule("b", ask="?", block=True, reason="no").body == {
+        "name": "b",
+        "ask": "?",
+        "block": True,
+        "reason": "no",
+    }, "a default threshold is left out, so the opening's body is what it was"
     assert asking.question == {
         "type": "noul",
         "instructions": "Does it merge?",
@@ -183,6 +205,16 @@ async def test_a_flag_below_the_threshold_blocks_nothing() -> None:
     checked = await check([rule], [call], [], Asked(0.49))
     assert checked.calls == [call] and checked.blocked is None
     checked = await check([rule], [call], [], Asked(0.5))
+    assert checked.blocked == "r"
+
+
+async def test_a_rule_s_own_threshold_decides_when_it_blocks() -> None:
+    rule = Rule("r", ask="?", block=True, reason="no", threshold=0.8)
+    call = called("Bash", command=MERGE)
+    checked = await check([rule], [call], [], Asked(0.79))
+    assert checked.flags == {"r": 0.79}, "the flag is the p, whatever the threshold"
+    assert checked.calls == [call] and checked.blocked is None
+    checked = await check([rule], [call], [], Asked(0.8))
     assert checked.blocked == "r"
 
 
