@@ -7,7 +7,7 @@ from collections.abc import Coroutine, Mapping
 from collections.abc import Sequence as Values
 from contextlib import ExitStack
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from types import TracebackType
 from typing import Any, Self
@@ -27,7 +27,7 @@ from shipyard.jobs.secrets import Pool, Secrets
 from shipyard.model import Model, Models
 from shipyard.models.backends import Connected, Session, connect
 from shipyard.models.clients import CLIENTS
-from shipyard.models.clients.tinker import LOSSES, check_loss
+from shipyard.models.clients.tinker import CustomLoss, check_loss, loss_name, reads
 from shipyard.models.endpoints import LaneEndpoint
 from shipyard.run import files
 from shipyard.run.checkpoint import Checkpoint
@@ -67,6 +67,9 @@ class Update:
     kl_v1: float | None
     kl_v2: float | None
     entropy: float | None
+    #: What a loss of the recipe's own measured, each metric its mean over the substeps; empty
+    #: for one of Tinker's.
+    loss_metrics: dict[str, float] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -246,7 +249,7 @@ class Trainer:
         *,
         substeps: int = 1,
         learning_rate: float | None = None,
-        loss: str = "importance_sampling",
+        loss: str | CustomLoss = "importance_sampling",
         loss_config: Mapping[str, float] | None = None,
     ) -> Update | None:
         """Train `model` on every sequence with advantages in `groups`, in `substeps` optimizer
@@ -260,7 +263,15 @@ class Trainer:
         are served once it has finished. The step's row counts every group passed, scored or
         not. Return None when no group is scored. Raise `ValueError` for a model the recipe does
         not train, a loss Tinker does not have, or a setting it does not take, before anything
-        is scored or sent."""
+        is scored or sent.
+
+        `loss` may be a loss of the recipe's own, on every provider: a function of the datums
+        of one training pass and the logprobs the model being trained gives their targets, 0
+        off them, returning a scalar to minimize and metrics of it, as Tinker's
+        `forward_backward_custom` takes one. Each datum holds, per position, `target_tokens`,
+        the `logprobs` its ratio is taken against, the `advantages` and the targets' `mask`. It
+        costs a forward pass more than one of Tinker's, and its metrics are written in the
+        step's row, each as `loss_<name>`."""
         check_loss(loss, loss_config)
         role, session = model.role, model.backend
         if not model.training:
@@ -289,7 +300,7 @@ class Trainer:
                 if one.trial.role == role and one.sampled_logprobs is not None
             }
             rest = [one for one in flat if one not in logprobs]
-            if "logprobs" not in LOSSES[loss].reads:
+            if "logprobs" not in reads(loss):
                 logprobs.update(dict.fromkeys(rest))
                 rest = []
             for one, scored in zip(rest, await model.logprobs(rest), strict=True):
@@ -319,12 +330,13 @@ class Trainer:
             train_tokens=trained.tokens,
             substeps=count,
             learning_rate=rate,
-            loss=loss,
+            loss=loss_name(loss),
             # Training and serving, not the wait for an evaluation between them.
             update_seconds=round(took + time.monotonic() - serving, 3),
             kl_v1=trained.kl_v1,
             kl_v2=trained.kl_v2,
             entropy=trained.entropy,
+            loss_metrics=trained.metrics,
         )
         return update
 

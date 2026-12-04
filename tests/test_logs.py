@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -164,7 +165,9 @@ def _update(role: str, sequences: int) -> Update:
 
 
 def _fields(update: Update) -> dict[str, object]:
-    return {key: value for key, value in vars(update).items() if key != "role"}
+    return {
+        key: value for key, value in vars(update).items() if key not in ("role", "loss_metrics")
+    }
 
 
 def test_a_steps_row_holds_one_models_update_as_it_is_and_each_of_several_by_role(
@@ -182,6 +185,20 @@ def test_a_steps_row_holds_one_models_update_as_it_is_and_each_of_several_by_rol
     for update in (agent, teacher):
         prefixed = {key: two[f"{update.role}_{key}"] for key in _fields(update)}
         assert prefixed == _fields(update), "each field under its model's role"
+
+
+def test_a_steps_row_holds_the_metrics_of_a_loss_of_the_recipes_own_as_loss_fields(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    logs = _logs(tmp_path)
+    own = replace(_update("agent", 4), loss="gspo", loss_metrics={"ratio": 1.02})
+    logs.step(1, [], {"agent": own}, {})
+    logs.step(2, [], {"agent": own, "teacher": _update("teacher", 2)}, {})
+    one, two = files.read(logs.directory / files.METRICS)
+    assert (one["loss"], one["loss_ratio"]) == ("gspo", 1.02) and "loss_metrics" not in one
+    assert (two["agent_loss"], two["agent_loss_ratio"]) == ("gspo", 1.02), "under its role"
+    assert not any(key.startswith("teacher_loss_") for key in two), "Tinker's measures none"
 
 
 class Twice(GRPO):  # type: ignore[misc, valid-type]

@@ -15,19 +15,25 @@ from typing import Any
 import httpx
 import pytest
 import tinker
+import torch
 from together import APIConnectionError
+from together.lib.post_training._arrays import coerce_gradient
+from together.lib.post_training._losses import CUSTOM_FORWARD_BACKWARD_INPUTS
+from together.lib.post_training.clients.trainer import _coerce_batch
 
 from proxies import MODEL
 from shipyard import Config
 from shipyard.config import ModelTable
 from shipyard.groups import Sequence
 from shipyard.model import Model
+from shipyard.models.clients.tinker import Custom, datum
 from shipyard.models.clients.together import (
     ADAPTER_SLOTS,
     UPLOAD_RETRIES,
     SessionStopped,
     TogetherClient,
     adam_params,
+    gradients,
     loss,
     plan,
     sample,
@@ -38,6 +44,7 @@ from tests.fakes import Alternating, FakeProxy, Harbor
 from tests.runs import GRPO, ONE_STEP, run_toml, train
 from tests.service import FakeService
 from tests.test_connect import agent_keys, connected, table
+from tests.test_losses import TRIAL, reinforce
 
 #: The config's agent, on Together.
 ON_TOGETHER = agent_keys(provider="together")
@@ -78,6 +85,16 @@ class FakeTogetherTrainer:
         self.calls.append(("forward", (list(samples), loss)))
         self.waits.append(timeout)
         return SimpleNamespace(loss_fn_outputs=[_scored(one) for one in samples])
+
+    async def custom_forward_backward_async(
+        self, *, samples: Any, gradients: Any, timeout: float | None = SDK_WAIT
+    ) -> Any:
+        """Take a custom loss's gradient, checked as Together's SDK checks what it sends."""
+        batch = _coerce_batch(samples, CUSTOM_FORWARD_BACKWARD_INPUTS)
+        found = [coerce_gradient(one) for one in gradients]
+        self.calls.append(("custom_forward_backward", (batch, found)))
+        self.waits.append(timeout)
+        return SimpleNamespace()
 
     async def optim_step_async(self, *, adam_params: Any, timeout: float | None = SDK_WAIT) -> None:
         self.calls.append(("optim_step", adam_params))
@@ -475,6 +492,42 @@ def test_together_takes_tinkers_losses_and_adam_settings_as_its_own() -> None:
         "logprobs",
         "advantages",
     }
+
+
+async def test_a_loss_of_the_recipes_own_trains_as_togethers_own_tinker_client_trains_it() -> None:
+    """A forward pass reads the logprobs with every target weighed, so Together scores each;
+    the loss's gradient is taken here, and Together's custom forward-backward takes it as it
+    is: minus each target's advantage, for the policy gradient."""
+    resources = FakeResources(MODEL)
+    client = await _opened(resources)
+    chained = Sequence((1, 2, 3, 4), ((2, 4),), None, (), TRIAL)
+    made = datum(chained, logprobs=[-0.5, -0.5], advantages=[1.0, -1.0])
+    own = Custom(reinforce)
+    adam = tinker.AdamParams(beta1=0.9, beta2=0.95, eps=1e-8)
+    trained = await client.fit([[made], [made]], adam, 1e-4, own, None)
+    assert trained == [[-0.3] * 3] * 2, "the logprobs its forward pass read"
+    calls = resources.trainer.calls
+    assert [name for name, _ in calls] == ["forward", "custom_forward_backward", "optim_step"] * 2
+    (read,), chosen = calls[0][1]
+    assert chosen == {"type": "LOSS_TYPE_CROSS_ENTROPY"}
+    assert read["loss_fn_inputs"]["weights"]["data"] == [1.0, 1.0, 1.0], "every target scored"
+    (sent,), (gradient,) = calls[1][1]
+    assert set(sent["loss_fn_inputs"]) == {"target_tokens", "weights"}
+    assert gradient == {"data": [0.0, -1.0, 1.0], "dtype": "D_TYPE_FLOAT32"}, "minus each advantage"
+    assert own.metrics == [{"sequences": 1.0, "total": 0.0}] * 2
+
+
+def test_a_loss_that_is_no_scalar_or_reads_no_logprob_of_a_datum_is_refused() -> None:
+    def vector(data: Any, logprobs: list[torch.Tensor]) -> Any:
+        return torch.stack([one.sum() for one in logprobs]), {}
+
+    def first(data: Any, logprobs: list[torch.Tensor]) -> Any:
+        return logprobs[0].sum(), {}
+
+    with pytest.raises(ValueError, match="^a loss of the recipe's own returns a scalar tensor"):
+        gradients(vector, [], [[0.0], [0.0]])
+    with pytest.raises(ValueError, match="^No gradient computed for logprob tensor$"):
+        gradients(first, [], [[0.0], [0.0]])
 
 
 @dataclass

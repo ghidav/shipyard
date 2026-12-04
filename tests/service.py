@@ -7,6 +7,7 @@ from typing import Any
 
 import torch
 from tinker import TensorData
+from tinker.lib.public_interfaces.training_client import TrainingClient
 from tinker.types import GetServerCapabilitiesResponse, SupportedModel
 
 
@@ -54,6 +55,8 @@ class FakeTrainingClient:
     positional: bool = False
     calls: list[tuple[Any, ...]] = field(default_factory=list)
     sent: list[Any] = field(default_factory=list)
+    #: The datums each backward pass of a custom loss was sent: minus its gradient as weights.
+    backward: list[Any] = field(default_factory=list)
 
     def _scored(self, data: list[Any], value: float) -> list[dict[str, Any]]:
         return [
@@ -84,6 +87,18 @@ class FakeTrainingClient:
         self.calls.append(("forward_backward", lengths, loss_fn, dict(loss_fn_config or {})))
         self.sent.extend(data)
         return FakeFuture(FakeForwardBackward(self._scored(data, self.trained)), self, "fb")
+
+    async def forward_backward_custom_async(self, data: list[Any], loss_fn: Any) -> Any:
+        """Train with a custom loss as Tinker's SDK does, by its own code: a forward pass
+        scores every position `trained`, the loss is taken on those logprobs, and a backward
+        pass is sent minus its gradient as weights. Like Loops's and Fireworks's, it takes no
+        input but the targets and their weights."""
+        assert all(set(one.loss_fn_inputs) <= {"target_tokens", "weights"} for one in data)
+        self.calls.append(("forward_backward_custom", [one.model_input.length for one in data]))
+        self.sent.extend(data)
+        forward = FakeForwardBackward(self._scored(data, self.trained))
+        self.backward.extend(TrainingClient._compute_custom_loss(data, loss_fn, forward).data)
+        return FakeFuture(forward, self, "fb")
 
     async def optim_step_async(self, adam_params: Any) -> Any:
         self.calls.append(("optim_step", adam_params))
