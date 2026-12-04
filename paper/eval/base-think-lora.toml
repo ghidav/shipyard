@@ -1,0 +1,38 @@
+# The paper's base-think-lora row: the base model with thinking on (reasoning effort xhigh, the
+# model's default) and room to think, carrying the seed modules. Each row runs tmax-test-64
+# through pi and opencode, 8 trials a task and harness.
+#   shipyard run paper/eval/base-think-lora.toml
+modules = "../modules/seed"
+
+[models.agent]
+model = "Qwen/Qwen3.8-27B"
+renderers = "qwen3_8_xhigh_reasoning"
+# Tokens a trial may sample across its calls, as in every arm.
+max_context = 65536
+max_tokens = 32768
+fill_context = true
+
+[data]
+train = "tmax-test-64"
+test = "tmax-test-64"
+batch_size = 1
+
+[rollout]
+sandbox = "modal"
+concurrency = 72
+sandboxes = 108
+setup_timeout = 1800
+# 900 s for the agent, as the arms trained with.
+timeout = 900
+
+[recipe]
+steps = 1
+harnesses = [
+    { name = "pi@0.85.1", kwargs = { max_turns = 100 } },
+    { name = "opencode@1.19.6" },
+]
+grade_timeouts = true
+attempts = 8
+
+[checkpoints]
+every = 1

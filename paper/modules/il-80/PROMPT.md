@@ -1,0 +1,3 @@
+The task below is to be done in this machine's terminal. Do what it asks, and check your result before you finish. Checks run on new inputs: follow the stated rules, not just the sample data.
+
+Leave a real, reusable script or program at the path the task names (under /home/user if unstated), not just output files from one-off commands. It must read its inputs at run time, never embed values from the sample, and write the outputs the task describes when rerun. Before finishing, rerun it on a small input you invent, and compare each output with the task's stated rules literally (formulas, counts, formats).
