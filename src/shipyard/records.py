@@ -24,7 +24,7 @@ class Chain:
     #: The weights that answered each completion, in chain order; None for a base model.
     weights: tuple[str | None, ...] = ()
     #: What the trial's rules made of each completion's tool calls, in chain order: each rule's
-    #: p by name, None where its check failed; empty for a completion no rule checked.
+    #: p by name, None where every check failed; empty for a completion no rule checked.
     flags: tuple[dict[str, float | None], ...] = ()
 
 

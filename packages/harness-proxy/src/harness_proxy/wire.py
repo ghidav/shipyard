@@ -153,7 +153,7 @@ class Record:
     error: str | None
     images: tuple[Picture, ...] = ()
     #: Each of the trial's rules, by name, with the highest p the call's tool calls broke it
-    #: with; None where its check failed. Empty when the trial has no rules or the reply no calls.
+    #: with; None where every check failed. Empty when the trial has no rules or the reply no calls.
     flags: dict[str, float | None] = field(default_factory=dict)
     #: The rule that blocked one of the reply's calls, or None: the harness got that call as a
     #: command that prints the rule's reason and fails.

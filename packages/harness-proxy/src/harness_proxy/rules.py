@@ -35,7 +35,7 @@ CALL_CHARS = 8_000
 PINNED = 3
 SCRIPT = re.compile(r"[\w.-]+\.(?:py|sh|bash|sql|js|mjs|ts|rb|pl)\b")
 #: What a rule's name may be: it keys the record's flags and names the rule in a run's config.
-NAME = re.compile(r"^[A-Za-z0-9][\w.-]*$")
+NAME = re.compile(r"[A-Za-z0-9][\w.-]*")
 
 #: Answers the `ask` rules about one call: the state, and the rules, to each rule's p.
 Decide = Callable[[str, Sequence["Rule"]], Awaitable[Mapping[str, float]]]
@@ -60,7 +60,7 @@ class Rule:
     def __post_init__(self) -> None:
         """Refuse a rule that is not exactly one check, or that blocks without a reason."""
         where = f"rule {self.name!r}"
-        if not isinstance(self.name, str) or not NAME.match(self.name):
+        if not isinstance(self.name, str) or not NAME.fullmatch(self.name):
             raise ValueError(f"{where}: a name is letters, digits, '_', '.' and '-'")
         if (self.ask is None) == (self.pattern is None):
             raise ValueError(f"{where}: give exactly one of ask (a question) or pattern (a regex)")
@@ -123,7 +123,8 @@ class Rule:
 @dataclass(frozen=True)
 class Checked:
     """What the rules made of a reply's tool calls: the calls the harness gets, each rule's
-    highest p over them (None where a check failed), and the rule that blocked a call."""
+    highest p over the calls it could check (None where every check failed), and the rule that
+    blocked a call."""
 
     calls: list[Any]
     flags: dict[str, float | None]
@@ -175,8 +176,9 @@ async def check(
     scores = await asyncio.gather(*(scored(at) for at in range(len(calls))))
     flags: dict[str, float | None] = {}
     for one in rules:
-        each = [found[one.name] for found in scores]
-        flags[one.name] = None if None in each else max(each)  # type: ignore[type-var]
+        # A call whose check failed leaves the others' p, so a flag agrees with a block.
+        each = [p for found in scores if (p := found[one.name]) is not None]
+        flags[one.name] = max(each) if each else None
     kept, blocked = list(calls), None
     for at, found in enumerate(scores):
         broken = next(

@@ -77,6 +77,7 @@ class Asked:
         ({"name": "r", "pattern": "x", "reason": "no"}, "add block = true"),
         ({"name": "r", "pattern": "x", "tool": "Bash"}, "names ['tool']"),
         ({"name": "two words", "pattern": "x"}, "a name is"),
+        ({"name": "r\n", "pattern": "x"}, "a name is"),
         ({"name": "r", "pattern": "x", "block": "yes"}, "true or false"),
         ({"name": "r", "ask": "?", "block": True, "reason": "no", "threshold": 1.0}, "0 and 1"),
         ({"name": "r", "ask": "?", "block": True, "reason": "no", "threshold": 0}, "0 and 1"),
@@ -232,6 +233,19 @@ async def test_a_check_that_fails_flags_none() -> None:
 
     checked = await check([Rule("r", ask="?")], [called("Bash", command="ls")], [], broken)
     assert checked.flags == {"r": None}
+
+
+async def test_a_call_whose_check_fails_leaves_the_flag_another_call_broke() -> None:
+    async def decide(state: str, rules: Sequence[Rule]) -> dict[str, float]:
+        if "cat x" in state.split("THIS CALL")[-1]:
+            raise httpx.ConnectError("down")
+        return {"r": 0.9}
+
+    merge, other = called("Bash", command=MERGE), called("Bash", command="cat x")
+    rule = Rule("r", ask="?", block=True, reason="no")
+    checked = await check([rule], [other, merge], [], decide)
+    assert checked.flags == {"r": 0.9} and checked.blocked == "r"
+    assert checked.calls[0] == other, "the call whose check failed goes through"
 
 
 async def test_no_rules_or_no_calls_check_nothing() -> None:
