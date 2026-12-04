@@ -532,15 +532,26 @@ def lanes_in(answer: Mapping[str, Any]) -> dict[str, Served]:
 # -------------------------------------------------------------------------- records
 
 
-def records_answer(records: Sequence[Record]) -> dict[str, Any]:
+def records_answer(
+    records: Sequence[Record], call_log: Sequence[Mapping[str, Any]] | None = None
+) -> dict[str, Any]:
     """Return what closing a trial answers: its records, each prompt as a delta of the record
-    it extends."""
-    return {"records": delta_encoded(records)}
+    it extends, and its call log, the calls as the harness made them (`calllog`)."""
+    answer: dict[str, Any] = {"records": delta_encoded(records)}
+    if call_log is not None:
+        answer["call_log"] = list(call_log)
+    return answer
 
 
 def records_in(answer: Mapping[str, Any]) -> list[Record]:
     """Read the records back from what closing a trial answered."""
     return records_of(answer.get("records") or [])
+
+
+def call_log_in(answer: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Read the call log back from what closing a trial answered; [] from a proxy that kept
+    none."""
+    return [dict(entry) for entry in answer.get("call_log") or []]
 
 
 # -------------------------------------------------------------------------- startup

@@ -19,6 +19,7 @@ carries, a `<name>/SKILL.md` each, set when it carries any; and the `env` its ru
 The record holds a line per call, and the trial's trajectory is made from it. This file runs on
 the sandbox's own Python, 3.8 or later, with the standard library alone, as a harness file does."""
 
+import hashlib
 import importlib.util
 import json
 import os
@@ -68,8 +69,9 @@ class Model:
     def __init__(self, base, key, name, record):
         self.url = base.rstrip("/") + "/chat/completions"
         self.key, self.name, self.record = key, name, record
-        # The last call's messages and tools, as JSON: a line holds only what changed.
-        self._sent, self._tools = [], None
+        # A digest of each run of messages from the start that a call sent, and the last call's
+        # tools as JSON: a line holds only what no earlier call sent.
+        self._sent, self._tools = set(), None
 
     def __call__(self, messages, tools=None, **params):
         body = dict(params, model=self.name, messages=messages, stream=True)
@@ -94,12 +96,16 @@ class Model:
         self.record.flush()
 
     def _line(self, messages, tools, params):
-        """Return the call's line: the messages past the ones the last call sent unchanged, and
-        the tools when they are not the last call's."""
-        sent = [json.dumps(one, sort_keys=True) for one in messages]
-        kept = 0
-        while kept < min(len(sent), len(self._sent)) and sent[kept] == self._sent[kept]:
-            kept += 1
+        """Return the call's line: the messages past the longest run from the start that an
+        earlier call sent unchanged, as the proxy's call log holds them, so that a harness's
+        history sent again after a sub-agent's call is not recorded twice; and the tools when
+        they are not the last call's."""
+        runs, run = [], hashlib.sha256()
+        for one in messages:
+            run.update(json.dumps(one, sort_keys=True).encode("utf-8") + b"\n")
+            runs.append(run.hexdigest())
+        sent = [count for count in range(len(runs), 0, -1) if runs[count - 1] in self._sent]
+        kept = sent[0] if sent else 0
         line = {
             "at": time.time(),
             "kept": kept,
@@ -109,7 +115,8 @@ class Model:
         given = json.dumps(tools, sort_keys=True)
         if given != self._tools:
             line["tools"] = tools
-        self._sent, self._tools = sent, given
+        self._sent.update(runs)
+        self._tools = given
         return line
 
     def _ask(self, body):

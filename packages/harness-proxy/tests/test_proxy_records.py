@@ -266,7 +266,9 @@ async def test_a_turn_that_does_not_fit_is_a_400_the_harness_compacts_on() -> No
         assert refused.status_code == 400 and "prompt is too long" in refused.text
         payload = (await close(served, "t")).json()
     assert [r["error"] for r in payload["records"]] == ["context"]
-    assert list(payload) == ["records"]
+    assert list(payload) == ["records", "call_log"]
+    (entry,) = payload["call_log"]
+    assert (entry["call"], entry["error"]) == (1, "context") and "reply" not in entry
 
 
 async def test_a_failed_sample_leaves_a_record_and_re_raises() -> None:

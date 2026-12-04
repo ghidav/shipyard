@@ -420,9 +420,9 @@ class Server:
         return token
 
     def close(self, name: str) -> dict[str, Any]:
-        """Close the trial `name` and return its records as the close route answers them, or the
-        same answer for one closed in the last `CLOSED_KEPT_SECONDS`; `KeyError` for neither.
-        A call of the trial still in flight is answered, and recorded nowhere."""
+        """Close the trial `name` and return its records and call log as the close route answers
+        them, or the same answer for one closed in the last `CLOSED_KEPT_SECONDS`; `KeyError` for
+        neither. A call of the trial still in flight is answered, and recorded nowhere."""
         now = time.monotonic()
         for one, (at, _answer) in list(self._closed.items()):
             if now - at > CLOSED_KEPT_SECONDS:
@@ -433,7 +433,7 @@ class Server:
         self._by_token.pop(_digest(held.token), None)
         if not held.opening.follow:
             held.lane.release(held.opening.weights)
-        answer = records_answer(held.trial.records)
+        answer = records_answer(held.trial.records, held.trial.log.entries)
         self._closed[name] = (now, answer)
         logger.info("closed trial %s with %d records", name, len(held.trial.records))
         return answer

@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 import httpx
 from harbor.models.trial.config import TrialConfig
 
+from harness_proxy.client import Closed
 from harness_proxy.wire import Record, Served
 from proxies import made
 
@@ -213,6 +214,8 @@ class FakeProxy:
     control_token: str = "control-token"
     answers: dict[str, list[Record]] = field(default_factory=dict)
     default: list[Record] | None = None
+    #: The call log each task's trials close with; none for a task not named.
+    logs: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
     failing: set[str] = field(default_factory=set)
     placed: list[tuple[str, Any, dict[str, Any]]] = field(default_factory=list)
     #: Each trial opened, in order: its name, lane, renderer and weights: for a trial that
@@ -305,6 +308,11 @@ class FakeProxy:
     def served(self, lane: str | None) -> str | None:
         """The weights `lane` published last; None for its base model."""
         return next((w for named, w, _ in reversed(self.published) if named == lane), None)
+
+    async def close_with_log(self, trial: str) -> Closed:
+        """Close `trial` with the records and the call log its task's name answers."""
+        records = await self.close(trial)
+        return Closed(records, list(self.logs.get(trial.split("__")[0], [])))
 
     async def close(self, trial: str) -> list[Record]:
         """Close `trial` with the records its task's name answers, each answered by the weights
