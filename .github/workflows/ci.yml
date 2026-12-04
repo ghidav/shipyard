@@ -25,7 +25,7 @@ jobs:
           enable-cache: true
       - run: uv sync --extra dev --extra gepa --extra together --extra baseten --extra fireworks ${{ matrix.resolution == 'highest' && '--upgrade' || '' }}
       - if: matrix.resolution == 'locked'
-        run: uv run ruff check src tests recipes packages
+        run: uv run ruff check src tests recipes paper packages
       - if: matrix.resolution == 'locked'
-        run: uv run ruff format --check src tests recipes packages
+        run: uv run ruff format --check src tests recipes paper packages
       - run: uv run pytest -q

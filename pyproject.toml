@@ -88,7 +88,7 @@ packages = ["src/shipyard"]
 ".env.example" = "shipyard/env.example"
 
 [tool.hatch.build.targets.sdist]
-only-include = ["src", "tests", "recipes", ".env.example", "README.md", "LICENSE", "pyproject.toml"]
+only-include = ["src", "tests", "recipes", "paper", ".env.example", "README.md", "LICENSE", "pyproject.toml"]
 
 [tool.uv.workspace]
 members = ["packages/harness-proxy"]
