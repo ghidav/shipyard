@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/ghidav/shipyard/main/assets/logo.png" alt="Shipyard" width="480">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ghidav/shipyard/main/assets/logo-dark.png">
+    <img src="https://raw.githubusercontent.com/ghidav/shipyard/main/assets/logo.png" alt="shipyard" width="400">
+  </picture>
 </p>
 
 Post-training framework for AI agents on Harbor tasks.
