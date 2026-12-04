@@ -1,0 +1,43 @@
+# GRPO on Reasoning Gym's easy split, with GEPA searching the prompt the agent carries before the
+# first step, before step 6, and after the last, Claude rewriting it: 10 steps of 8 tasks, 8 trials
+# each, a short run to raise `steps` from. Run it with trainer.py; it needs the `gepa` extra and
+# ANTHROPIC_API_KEY.
+modules = "modules"
+
+[models.agent]
+model = "Qwen/Qwen3.5-9B"
+learning_rate = 2e-5
+lora_rank = 32
+max_tokens = 8192
+
+# The reflector, rolled out through `reflector_harness` at a task written for each module it
+# rewrites: it reads the module and the agent's attempts as files, and rewrites the module in
+# place.
+[models.reflector]
+model = "claude-sonnet-5-5"
+provider = "anthropic"
+
+[data]
+train = "reasoning-gym-easy"
+batch_size = 8
+
+[rollout]
+sandbox = "modal"
+concurrency = 32
+setup_timeout = 900
+
+[recipe]
+steps = 10
+harness = "pi@0.85.1"
+group_size = 8
+reflector_harness = "claude-code"
+search_first = true
+search_every = 5
+search_last = true
+budget = 150
+search_group_size = 2
+pareto = 30
+minibatch = 3
+
+[checkpoints]
+every = 5
