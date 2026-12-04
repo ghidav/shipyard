@@ -198,10 +198,10 @@ class Logs:
         groups: Sequence[Group],
         updates: Mapping[str, Any],
         metrics: Mapping[str, Any],
-    ) -> None:
-        """Write a step's row: its groups, its updates by role, and `metrics`. The update of the
-        one model a step trained is written as it is; a step that trained several prefixes each
-        one's fields with its role."""
+    ) -> dict[str, Any]:
+        """Write a step's row, and return it: its groups, its updates by role, and `metrics`.
+        The update of the one model a step trained is written as it is; a step that trained
+        several prefixes each one's fields with its role."""
         graded = [one for group in groups for one in group.graded]
         spreads = [pstdev(group.rewards) for group in groups if len(group.rewards) > 1]
         trained = {role: _fields(update) for role, update in updates.items()}
@@ -223,15 +223,19 @@ class Logs:
             for role, fields in trained.items():
                 kept |= {f"{role}_{key}": value for key, value in fields.items()}
         own = {(f"recipe_{key}" if key in kept else key): value for key, value in metrics.items()}
-        self._row({**kept, **own})
+        written = {**kept, **own}
+        self._row(written)
+        return written
 
-    def evaluation(self, evaluation: Any) -> None:
-        """Write an evaluation's row: what the test set came to, as `eval_` fields, at the step
-        whose weights it measured. The run evaluates them beside the next step's update, so the
-        row falls between that step's row and the next."""
+    def evaluation(self, evaluation: Any) -> dict[str, Any]:
+        """Write an evaluation's row, and return it: what the test set came to, as `eval_`
+        fields, at the step whose weights it measured. The run evaluates them beside the next
+        step's update, so the row falls between that step's row and the next."""
         measured = {key: value for key, value in vars(evaluation).items() if key != "step"}
         row = {f"{EVAL}{key}": value for key, value in measured.items() if value is not None}
-        self._row({"step": evaluation.step, **row})
+        written = {"step": evaluation.step, **row}
+        self._row(written)
+        return written
 
     def _row(self, row: Mapping[str, Any]) -> None:
         files.append(self.directory / files.METRICS, dict(row))
@@ -247,6 +251,69 @@ class Logs:
         files.write_json(self.directory / files.COSTS, self.costs.to_dict())
         if self.wandb is not None:
             self.wandb.costs(self.costs)
+
+
+def said(row: Mapping[str, Any], steps: int, seconds: float) -> str:
+    """Return the line the console says a step with, from its row: what its trials came to and
+    its update, of `steps` in all, taken in `seconds`. Its metrics.jsonl row holds the rest."""
+    trials, graded = row.get("trials", 0), row.get("graded", 0)
+    reward = row.get("reward_mean")
+    parts = [
+        f"reward {reward:.3f}" if reward is not None else "no trial graded",
+        f"{graded} of {trials} trials graded",
+    ]
+    if row.get("masked"):
+        parts.append(f"{row['masked']} masked")
+    if row.get("uniform"):
+        parts.append(f"{row['uniform']} of {row['groups']} groups with nothing to train")
+    if row.get("train_tokens"):
+        took = row.get("update_seconds")
+        update = f" in {_duration(took)}" if took is not None else ""
+        parts.append(f"trained on {_count(row['train_tokens'])} tokens{update}")
+    if row.get("kl_v1") is not None:
+        parts.append(f"kl {row['kl_v1']:.2g}")
+    return f"step {row['step']} of {steps}: {', '.join(parts)}; took {_duration(seconds)}"
+
+
+def evaluated(row: Mapping[str, Any]) -> str:
+    """Return the line the console says an evaluation with, from its row."""
+    reward = row.get(f"{EVAL}reward_mean")
+    graded, trials = row.get(f"{EVAL}graded", 0), row.get(f"{EVAL}trials", 0)
+    found = f"reward {reward:.3f}" if reward is not None else "no trial graded"
+    masked = f", {row[f'{EVAL}masked']} masked" if row.get(f"{EVAL}masked") else ""
+    return f"evaluation of step {row['step']}: {found}, {graded} of {trials} trials graded{masked}"
+
+
+def spent(costs: Costs) -> str:
+    """Return what `costs` came to, as the console says it at a run's end: the tokens of each
+    provider's models, and each sandbox's trials and hours; `costs.json` holds them by kind."""
+    found = [
+        f"{_count(sum(counts.values()))} tokens of {model} on {provider}"
+        for provider, models in costs.tokens.items()
+        for model, counts in models.items()
+    ]
+    found += [
+        f"{int(held['trials'])} trials in {name} over {_duration(held['seconds'])}"
+        for name, held in costs.sandboxes.items()
+        if held.get("trials")
+    ]
+    return "; ".join(found) or "nothing"
+
+
+def _count(tokens: int) -> str:
+    if tokens >= 1_000_000:
+        return f"{tokens / 1_000_000:.1f}M"
+    if tokens >= 10_000:
+        return f"{tokens / 1_000:.0f}k"
+    return f"{tokens:,}"
+
+
+def _duration(seconds: float) -> str:
+    if seconds >= 5400:
+        return f"{seconds / 3600:.1f} h"
+    if seconds >= 90:
+        return f"{seconds / 60:.1f} min"
+    return f"{seconds:.0f} s"
 
 
 def _known(about: Mapping[str, Any]) -> dict[str, Any]:

@@ -62,8 +62,9 @@ TEACHER = "Qwen/Qwen3-32B"
 @pytest.fixture
 def fakes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[FakeProxy, FakeService]:
     """Install a fake proxy and a fake Tinker service, which every Tinker session the run opens
-    gets, and change into `tmp_path`."""
+    gets, with a key the CLI finds set, and change into `tmp_path`."""
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TINKER_API_KEY", "tml-fake")
     proxy = FakeProxy()
     monkeypatch.setattr("shipyard.models.endpoints.Proxy", proxy)
     service = FakeService(capabilities=capable((MODEL, True), (TEACHER, False)))

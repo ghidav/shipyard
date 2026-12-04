@@ -5,9 +5,11 @@ import logging
 import shlex
 import shutil
 import signal
+import warnings
 from collections.abc import Coroutine, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -16,6 +18,7 @@ from dotenv import load_dotenv
 from typer.core import TyperCommand
 
 from shipyard.config import Config, ConfigError, config_file, load, runs, shown
+from shipyard.model import Missing
 from shipyard.models.backends import Connected, share
 from shipyard.run.checkpoint import Checkpoint
 from shipyard.run.directory import (
@@ -27,6 +30,7 @@ from shipyard.run.directory import (
     trainer_in,
 )
 from shipyard.run.dry import checked
+from shipyard.run.needs import unmet
 
 logger = logging.getLogger(__name__)
 
@@ -46,7 +50,8 @@ OVERRIDES = "shipyard.overrides"
 #: What `run --help` says of them.
 SETTABLE = (
     "Any key of the config can be set for this run as --table.key VALUE, such as "
-    "--data.train swe-bench."
+    "--data.train swe-bench or --recipe.steps 1. --dry prints every key, with the value the "
+    "run takes."
 )
 
 #: The run the lines logged now are of, when several train in this process: the console names it.
@@ -61,15 +66,48 @@ class Named(logging.Formatter):
         return f"{run}: {text}" if run else text
 
 
+#: What the Tinker SDK warns of on every run: calls it means to retire, which are shipyard's to
+#: move off, not the user's to read.
+RETIRED = r"DEPRECATED: ServiceClient\."
+
 app = typer.Typer(
     help="Train with a recipe: a run.toml, and a trainer.py whose step it writes.",
     no_args_is_help=True,
+    context_settings={"help_option_names": ["-h", "--help"]},
 )
 
 
+def versions() -> str:
+    """Return the versions of shipyard-rl and the harness-proxy it runs with."""
+    found = []
+    for name in ("shipyard-rl", "harness-proxy"):
+        try:
+            found.append(f"{name} {version(name)}")
+        except PackageNotFoundError:
+            found.append(f"{name} (not installed)")
+    return ", ".join(found)
+
+
+def _version(shown: bool) -> None:
+    if shown:
+        typer.echo(versions())
+        raise typer.Exit()
+
+
 @app.callback()
-def main() -> None:
+def main(
+    _: Annotated[
+        bool,
+        typer.Option(
+            "--version",
+            callback=_version,
+            is_eager=True,
+            help="Print the versions of shipyard-rl and harness-proxy, and exit.",
+        ),
+    ] = False,
+) -> None:
     load_dotenv(Path.cwd() / ".env", override=False)  # the shell wins over the file
+    warnings.filterwarnings("ignore", message=RETIRED, category=FutureWarning)
     # Harbor sets its own logger to DEBUG for each trial's log file, and a record reaches the
     # root's handlers whatever the root's level, so the console filters by its own.
     console = logging.StreamHandler()
@@ -105,18 +143,26 @@ class Overridable(TyperCommand):
         return super().parse_args(ctx, rest)
 
 
-@app.command(cls=Overridable, epilog=SETTABLE)
+@app.command(
+    cls=Overridable, epilog=SETTABLE, short_help="Train a recipe: its run.toml, by its trainer.py."
+)
 def run(
     ctx: typer.Context,
-    config: Annotated[Path, typer.Argument(help="A run.toml, or the directory holding one.")],
+    config: Annotated[
+        Path, typer.Argument(metavar="CONFIG", help="A run.toml, or the directory holding one.")
+    ],
     trainer: Annotated[
         Path | None,
         typer.Argument(
+            metavar="TRAINER",
             help="A Python file defining one Trainer subclass; by default the trainer.py "
-            "beside the run.toml."
+            "beside the run.toml.",
         ),
     ] = None,
-    root: Annotated[Path | None, typer.Option(help="Where runs live; default ./runs.")] = None,
+    root: Annotated[
+        Path | None,
+        typer.Option(metavar="DIR", help="Where runs live; default $SHIPYARD_RUNS, else ./runs."),
+    ] = None,
     dry: Annotated[
         bool,
         typer.Option(
@@ -133,6 +179,9 @@ def run(
         _dry(config, trainer, overrides)
         return
     try:
+        lacking = unmet(load(config, trainer_in(recipe_of(config, trainer)).Recipe, overrides))
+        if lacking:
+            raise ConfigError(lacking)
         opened = open_runs(config, root=root, trainer=trainer, overrides=overrides)
     except (ConfigError, ValueError) as refused:
         _refuse(refused)
@@ -142,10 +191,13 @@ def run(
     _train([Going(directory, loaded) for directory, loaded in opened])
 
 
-@app.command()
+@app.command(short_help="Go on from a run's checkpoint, in a new run.")
 def resume(
-    directory: Annotated[Path, typer.Argument(help="The run directory.")],
-    tag: Annotated[str, typer.Option(help="The checkpoint to go on from.")] = "last",
+    directory: Annotated[Path, typer.Argument(metavar="DIRECTORY", help="The run directory.")],
+    tag: Annotated[
+        str,
+        typer.Option(metavar="TAG", help="The checkpoint to go on from, such as step-10 or final."),
+    ] = "last",
 ) -> None:
     """Go on from checkpoint TAG of the run in DIRECTORY, the last by default, in a new run.
     The runs it started with that have steps left go on with it, each from its own."""
@@ -176,6 +228,11 @@ def _dry(path: Path, trainer: Path | None, overrides: Mapping[str, str] | None) 
     given = " ".join(shlex.join([f"--{name}", text]) for name, text in (overrides or {}).items())
     read = f"{config_file(path)}" + (f" with {given}" if given else "")
     header = f"# {read}, as {made.__name__} reads it\n\n"
+    lacking = unmet(loaded)
+    if lacking:  # the check would only say the same, as a backend it cannot reach
+        typer.echo(header + shown(loaded), nl=False)
+        typer.echo("", err=True)
+        _refuse(ConfigError([*lacking, "the run would stop before it opens; no run was made"]))
     try:
         found = checked(made, *started)
     except (ValueError, KeyError, OSError) as refused:  # KeyError: a model the recipe reads
@@ -190,7 +247,19 @@ def _dry(path: Path, trainer: Path | None, overrides: Mapping[str, str] | None) 
     if found.warnings:
         typer.echo("\nthe run would stop as it opens its models; no run was made", err=True)
         raise typer.Exit(1)
-    typer.echo("\nchecked: no run was made; the sandbox's credentials are not checked", err=True)
+    typer.echo(
+        "\nchecked: no run was made; the keys and logins it needs are set, not tried", err=True
+    )
+
+
+class Refused(Exception):
+    """What refused a run before it opened anything, whose message says why: a config, recipe or
+    model the run cannot take, which its checks raise as `ValueError`, or a model it never
+    names."""
+
+    def __init__(self, cause: ValueError | Missing) -> None:
+        super().__init__(str(cause))
+        self.cause = cause
 
 
 @dataclass(frozen=True)
@@ -215,10 +284,15 @@ def _train(going: Sequence[Going]) -> None:
         typer.echo(f"run {named} stopped: {str(stopped) or 'SIGINT'}", err=True)
         raise typer.Exit(130) from None
     failed = [(one, error) for one, error in zip(going, errors, strict=True) if error is not None]
-    if failed and len(going) == 1:
-        raise failed[0][1]
     for one, error in failed:
-        logger.error("run %s failed", one.directory.name, exc_info=error)
+        if isinstance(error, Refused):
+            problems = error.cause.problems if isinstance(error.cause, ConfigError) else None
+            for line in problems or [_said(error.cause)]:
+                typer.echo(f"run {one.directory.name} refused: {line}", err=True)
+        elif len(going) == 1:
+            raise error
+        else:
+            logger.error("run %s failed", one.directory.name, exc_info=error)
     if failed:
         raise typer.Exit(1)
 
@@ -263,6 +337,10 @@ async def together(going: Sequence[Going]) -> list[BaseException | None]:
                     await trainer.run(connected)
                 finally:
                     await connected.forgo()
+        except (ValueError, Missing) as refused:
+            if arrived:
+                raise
+            raise Refused(refused) from refused
         finally:
             if not arrived:
                 arrive(None)
@@ -365,6 +443,13 @@ def overrides_in(args: Sequence[str]) -> tuple[dict[str, str], list[str]]:
                 raise ValueError(f"{name} needs a value: {name} VALUE, or {name}=VALUE")
         found[name.removeprefix("--")] = value
     return found, rest
+
+
+def _said(error: BaseException) -> str:
+    """An error as a line: a `KeyError`'s message without the quotes its `str` adds."""
+    if isinstance(error, KeyError) and len(error.args) == 1:
+        return str(error.args[0])
+    return str(error)
 
 
 def _refuse(refused: Exception) -> None:

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from harness_proxy.rules import Rule
+from harness_proxy.rules import KEY_ENV, Rule
 from harness_proxy.wire import Record
 from proxies import made
 from shipyard.config import Config, ConfigError
@@ -110,11 +110,18 @@ def test_a_rule_defined_nowhere_stops_the_run(tmp_path: Path) -> None:
         check_rules(config, tasks)
 
 
-def test_a_rule_that_asks_needs_a_rules_model(tmp_path: Path) -> None:
+def test_a_rule_that_asks_needs_a_rules_model_and_its_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     tasks = [task(tmp_path, "a", ASKS)]
     with pytest.raises(ConfigError, match=r"\[proxy\] rules_model: reads-tests asks a question"):
         check_rules(picking(tmp_path, "reads-tests"), tasks)
-    check_rules(picking(tmp_path, "reads-tests", rules_model="perplexity/pplx-decider-v1.2"), tasks)
+    named = picking(tmp_path, "reads-tests", rules_model="perplexity/pplx-decider-v1.2")
+    monkeypatch.delenv(KEY_ENV, raising=False)
+    with pytest.raises(ConfigError, match=f"through OpenRouter, and {KEY_ENV} is not set"):
+        check_rules(named, tasks)
+    monkeypatch.setenv(KEY_ENV, "or-key")
+    check_rules(named, tasks)
 
 
 @pytest.mark.parametrize(
