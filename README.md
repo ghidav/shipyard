@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ghidav/shipyard/main/assets/logo-dark.png">
-    <img src="https://raw.githubusercontent.com/ghidav/shipyard/main/assets/logo.png" alt="shipyard" width="400">
+    <img src="https://raw.githubusercontent.com/ghidav/shipyard/main/assets/logo.png" alt="shipyard" width="460">
   </picture>
 </p>
 
