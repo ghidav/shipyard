@@ -1,4 +1,6 @@
-# Shipyard
+<p align="center">
+  <img src="https://raw.githubusercontent.com/ghidav/shipyard/main/assets/logo.png" alt="Shipyard" width="480">
+</p>
 
 Post-training framework for AI agents on Harbor tasks.
 
