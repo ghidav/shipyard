@@ -43,7 +43,7 @@ def command(port: int, name: str = "") -> list[str]:
     if located is None:
         raise RuntimeError(
             "cloudflared is not installed and neither is docker, so no tunnel can carry a "
-            "remote sandbox to this proxy. Install cloudflared or set [rollout] endpoint_url "
+            "remote sandbox to this proxy. Install cloudflared or set [proxy] endpoint_url "
             "to a proxy the sandbox reaches."
         )
     return [part.format(port=port, name=name) for part in located[1]]

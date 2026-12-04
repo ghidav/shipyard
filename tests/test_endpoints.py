@@ -13,7 +13,7 @@ import pytest
 
 from harness_proxy.wire import CONTROL_TOKEN_ENV, Served
 from proxies import MODEL
-from shipyard.config import Config, ModelTable
+from shipyard.config import Config, ModelTable, Proxy
 from shipyard.groups import Connection, Group, Pinned, Trial, grouped
 from shipyard.jobs.admit import Verdict
 from shipyard.jobs.harnesses import Harness
@@ -45,14 +45,16 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> FakeProxy:
 
 
 def served(**keys: Any) -> Config:
-    """A config: the keywords a model's table takes go to `[models.agent]`, the others to
-    `[rollout]`."""
+    """A config: the keywords a model's table takes go to `[models.agent]`, the proxy's to
+    `[proxy]`, the others to `[rollout]`."""
     model = {key: keys.pop(key) for key in list(keys) if key in ModelTable.model_fields}
+    proxy = {key: keys.pop(key) for key in list(keys) if key in Proxy.model_fields}
     return Config.model_validate(
         {
             "models": {AGENT: {"model": MODEL, **model}},
             "data": {"train": "d", "batch_size": 1},
             "rollout": keys,
+            "proxy": proxy,
             "recipe": {"steps": 1},
         }
     )
@@ -84,14 +86,14 @@ def agent(config: Config, directory: Path, **named: Any) -> LaneEndpoint:
 
 @pytest.mark.parametrize("sandbox", ["docker", "podman", "apple-container"])
 def test_a_sandbox_on_this_machine_reaches_a_proxy_here(sandbox: str) -> None:
-    assert placement(served(sandbox=sandbox).rollout) == "local"
+    assert placement(served(sandbox=sandbox)) == "local"
 
 
 @pytest.mark.parametrize("sandbox", ["modal", "e2b", "daytona"])
 def test_a_sandbox_elsewhere_needs_a_tunnel_unless_a_url_is_named(sandbox: str) -> None:
-    assert placement(served(sandbox=sandbox).rollout) == "tunnel"
-    assert placement(served(sandbox=sandbox, endpoint_url="https://p.example").rollout) == "remote"
-    assert placement(served(sandbox="docker", endpoint_url="https://p.example").rollout) == "remote"
+    assert placement(served(sandbox=sandbox)) == "tunnel"
+    assert placement(served(sandbox=sandbox, endpoint_url="https://p.example")) == "remote"
+    assert placement(served(sandbox="docker", endpoint_url="https://p.example")) == "remote"
 
 
 def test_the_agents_lane_takes_its_models_sampling_and_its_sessions_tags(tmp_path: Path) -> None:

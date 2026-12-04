@@ -12,11 +12,12 @@ from typing import IO, TYPE_CHECKING, Any
 from harness_proxy.client import Proxy
 from harness_proxy.wire import CONTROL_TOKEN_ENV, Served
 from shipyard.groups import Connection, Where
+from shipyard.jobs.rules import rules_for
 from shipyard.models.clients.tinker import tagged
 from shipyard.records import Records, served_nothing
 
 if TYPE_CHECKING:
-    from shipyard.config import Config, Rollout
+    from shipyard.config import Config
     from shipyard.groups import Group, Trial
 
 logger = logging.getLogger(__name__)
@@ -39,11 +40,11 @@ class NothingServed(RuntimeError):
     """Raised when the proxy served a job nothing."""
 
 
-def placement(rollout: Rollout) -> str:
+def placement(config: Config) -> str:
     """Return where the proxy runs: `remote`, `local` or `tunnel`."""
-    if rollout.endpoint_url.strip():
+    if config.proxy.endpoint_url.strip():
         return "remote"
-    return "local" if rollout.sandbox in LOCAL_SANDBOXES else "tunnel"
+    return "local" if config.rollout.sandbox in LOCAL_SANDBOXES else "tunnel"
 
 
 @dataclass
@@ -97,22 +98,24 @@ class ProxyEndpoint:
     async def open(self) -> None:
         """Start the proxy with every lane, or connect to the remote one, and wait until it
         answers. Raise `RuntimeError` unless it serves each lane as the run made it."""
-        rollout = self.config.rollout
-        where = placement(rollout)
+        settings = self.config.proxy
+        where = placement(self.config)
         if where == "remote":
             self.proxy = Proxy.remote(
-                rollout.endpoint_url, self.environ.get(CONTROL_TOKEN_ENV) or ""
+                settings.endpoint_url, self.environ.get(CONTROL_TOKEN_ENV) or ""
             )
         else:
-            given = {
-                "bind": rollout.bind,
-                "bind_port": rollout.bind_port,
+            given: dict[str, Any] = {
+                "bind": settings.bind,
+                "bind_port": settings.bind_port,
                 "lanes": [one.document for one in self.lanes.values()],
             }
+            if settings.rules_model:
+                given["rules_model"] = settings.rules_model
             log = self._log(PROXY_LOG)
             if where == "local":
                 self.proxy = await Proxy.local(
-                    given, host=rollout.host, environ=self.environ, log=log
+                    given, host=settings.host, environ=self.environ, log=log
                 )
             else:
                 self.proxy = await Proxy.tunnelled(given, environ=self.environ, log=log)
@@ -260,8 +263,8 @@ class LaneEndpoint:
 
     async def open(self, trial: Trial) -> Connection:
         """Open `trial` on the proxy, rendered with its renderer, its every call taking the
-        weights the model published last as it starts, or its pinned ones; return what its
-        harness dials."""
+        weights the model published last as it starts, or its pinned ones, and its tool calls
+        checked against the rules the run picks for its task; return what its harness dials."""
         self.proxy.alive()
         pinned = trial.pinned
         try:
@@ -271,6 +274,7 @@ class LaneEndpoint:
                 renderer=trial.renderer,
                 weights=None if pinned is None else pinned.weights,
                 follow=pinned is None,
+                rules=rules_for(trial.task, self.proxy.config),
             )
         except Exception:
             self.proxy.alive()  # an open that failed because the proxy died says so

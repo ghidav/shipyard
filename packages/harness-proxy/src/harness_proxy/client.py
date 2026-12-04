@@ -7,12 +7,14 @@ import os
 import subprocess
 import sys
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import IO, Any
 from urllib.parse import urlsplit
 
 import httpx
+
+from harness_proxy.rules import Rule
 
 # `started` (wait for a matching line) and `end` (stop a process) are defined in tunnel.py
 # and also serve the process started here.
@@ -226,12 +228,14 @@ class Proxy:
         renderer: str | None = None,
         weights: str | None = None,
         follow: bool = False,
+        rules: Sequence[Rule] = (),
     ) -> str:
         """Open `trial` on `lane`, the only one for None, rendered with `renderer`, the lane's
         first for None, and sampled from `weights`, its base model for None; or, with `follow`,
-        each call from the weights the lane's model published last when it starts. Return the
-        token its harness calls with. `RuntimeError` if the proxy refuses it."""
-        opening = Opening(trial, lane, renderer, weights, follow)
+        each call from the weights the lane's model published last when it starts. Each tool
+        call it makes is checked against `rules`. Return the token its harness calls with.
+        `RuntimeError` if the proxy refuses it."""
+        opening = Opening(trial, lane, renderer, weights, follow, tuple(rules))
         answer = await self._control(TRIALS_PATH, opening.body, what=f"open trial {trial}")
         return str(answer["token"])
 

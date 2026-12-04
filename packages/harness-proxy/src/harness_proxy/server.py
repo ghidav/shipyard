@@ -19,6 +19,7 @@ from harness_proxy.chat import Caller, Refused
 from harness_proxy.dialects import anthropic, openai
 from harness_proxy.keepalive import KEEPALIVE_EVERY, KEEPALIVE_GRACE
 from harness_proxy.rendering import complete
+from harness_proxy.rules import Decide, Decider
 from harness_proxy.trial import Trial
 from harness_proxy.wire import (
     HEALTH_PATH,
@@ -224,9 +225,10 @@ class Lane:
                 named = published
         return named
 
-    def trial(self, opening: Opening, client: Any) -> Trial:
+    def trial(self, opening: Opening, client: Any, decide: Decide | None = None) -> Trial:
         """Return the trial `opening` opens on the lane, which samples through `client`, or,
-        when it follows the lane, through the weights it published last as each call starts."""
+        when it follows the lane, through the weights it published last as each call starts;
+        `decide` answers its rules that ask."""
         return Trial(
             opening.trial,
             client,
@@ -240,6 +242,8 @@ class Lane:
             max_context=self.max_context,
             budget=self.max_context,
             fill_context=self.fill_context,
+            rules=opening.rules,
+            decide=decide,
         )
 
     def _built(self) -> dict[str, Any]:
@@ -303,6 +307,11 @@ class Server:
     keepalive_every: float = KEEPALIVE_EVERY
     #: The run's token, which opens and closes trials; generated if empty.
     control_token: str = field(default_factory=new_token, repr=False)
+    #: The decision model, on OpenRouter, that answers the trials' rules that ask; None refuses
+    #: a trial with such a rule.
+    rules_model: str | None = None
+    #: What answers those rules, for tests; None asks `rules_model`.
+    decide: Decide | None = field(default=None, repr=False)
 
     _runner: Any = field(default=None, repr=False)
     _port: int | None = field(default=None, repr=False)
@@ -316,9 +325,12 @@ class Server:
     _opening: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
 
     def __post_init__(self) -> None:
-        """Generate the control token if it is empty; refuse no lane, or two lanes of one name."""
+        """Generate the control token if it is empty; refuse no lane, two lanes of one name, or
+        a `rules_model` without the key to ask it."""
         if not self.control_token:
             self.control_token = new_token()
+        if self.rules_model and self.decide is None:
+            self.decide = Decider(self.rules_model)
         if not self.lanes:
             raise ValueError("a proxy serves at least one lane")
         for one in self.lanes:
@@ -367,6 +379,8 @@ class Server:
         self._port = None
         for lane in self.lanes:
             await lane.close()
+        if isinstance(self.decide, Decider):
+            await self.decide.close()
 
     async def __aenter__(self) -> Server:
         await self.start()
@@ -396,9 +410,16 @@ class Server:
     async def open(self, opening: Opening) -> str:
         """Open the trial `opening` names and return the token its calls carry; the same token
         for the same opening asked again. `Refused` for a lane or renderer the proxy does not
-        serve, or a trial open already on others; `ValueError` for weights it cannot serve."""
+        serve, rules that ask with no decision model to answer them, or a trial open already on
+        others; `ValueError` for weights it cannot serve."""
         lane = self.lane(opening.lane or "")
         lane.renderer_for(opening.renderer or "")  # refuses an unknown one
+        asking = [one.name for one in opening.rules if one.ask is not None]
+        if asking and self.decide is None:
+            raise Refused(
+                f"trial {opening.trial} has rules that ask a decision model ({', '.join(asking)}), "
+                "and this proxy has no rules_model to answer them"
+            )
         async with self._opening:
             held = self._open.get(opening.trial)
             if held is not None:
@@ -408,7 +429,8 @@ class Server:
             # A trial that follows the lane holds no weights of its own: each call leases them.
             client = None if opening.follow else await lane.hold(opening.weights)
             token = new_token()
-            self._open[opening.trial] = Opened(opening, token, lane.trial(opening, client), lane)
+            trial = lane.trial(opening, client, self.decide)
+            self._open[opening.trial] = Opened(opening, token, trial, lane)
             self._by_token[_digest(token)] = opening.trial
             self._closed.pop(opening.trial, None)
         logger.info(

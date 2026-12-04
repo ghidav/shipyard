@@ -22,9 +22,11 @@ from shipyard.jobs.engine import HarborEngine
 from shipyard.jobs.harnesses import Harness
 from shipyard.jobs.hooks import hooks_of
 from shipyard.jobs.modules import Modules, carried, keep
+from shipyard.jobs.rules import check_rules
 from shipyard.jobs.secrets import Pool, Secrets
 from shipyard.model import Model, Models
 from shipyard.models.backends import Connected, Session, connect
+from shipyard.models.clients import CLIENTS
 from shipyard.models.clients.tinker import LOSSES, check_loss
 from shipyard.models.endpoints import LaneEndpoint
 from shipyard.run import files
@@ -114,8 +116,17 @@ class Trainer:
         #: The run's source of training tasks, which keeps what it gave out in the state. A
         #: recipe draws from it with `draw`, and may `back` or `retire` the tasks it drew.
         self.lender = Lender.of(config, self.state.lender)
-        for task in (*self.lender.train, *self.lender.test):
+        tasks = (*self.lender.train, *self.lender.test)
+        for task in tasks:
             hooks_of(task)  # a task whose hooks.py is wrong stops the run before anything opens
+        check_rules(config, tasks)  # and so does a rule that cannot be checked
+        unchecked = [role for role, one in config.models.items() if one.provider not in CLIENTS]
+        if config.proxy.rules and unchecked:
+            logger.warning(
+                "[proxy] rules check the calls of the models the proxy serves, and their "
+                "provider serves %s: those trials' calls are not checked",
+                ", ".join(f"[models.{one}]" for one in unchecked),
+            )
         self.directory.mkdir(parents=True, exist_ok=True)
         #: The run's logs: its job, step and request rows, its usage ledger and its costs.
         self.logs = Logs(config, self.directory, step=lambda: self._current)

@@ -23,6 +23,9 @@ class Chain:
     images: tuple[Picture, ...]
     #: The weights that answered each completion, in chain order; None for a base model.
     weights: tuple[str | None, ...] = ()
+    #: What the trial's rules made of each completion's tool calls, in chain order: each rule's
+    #: p by name, None where its check failed; empty for a completion no rule checked.
+    flags: tuple[dict[str, float | None], ...] = ()
 
 
 class Records:
@@ -128,7 +131,9 @@ class Records:
             )
             tokens = (*last.prompt_token_ids, *last.completion_token_ids)
             weights = tuple(one.weights for one in wrote)
-            found.append(Chain(tokens, spans, logprobs if complete else None, last.images, weights))
+            flags = tuple(one.flags for one in wrote)
+            sampled = logprobs if complete else None
+            found.append(Chain(tokens, spans, sampled, last.images, weights, flags))
         return found
 
     @property

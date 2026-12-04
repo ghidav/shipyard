@@ -234,10 +234,12 @@ def test_the_command_trains_a_run_for_each_seed_and_names_each_in_its_lines(
 
 def test_runs_that_would_share_one_proxy_are_refused_before_any_is_made(tmp_path: Path) -> None:
     for key, why in (
-        ("bind_port = 9000", r"\[rollout\] bind_port: the 2 runs .* cannot all bind port 9000"),
-        ('endpoint_url = "https://proxy.example"', r"\[rollout\] endpoint_url: the 2 runs"),
+        ("bind_port = 9000", r"\[proxy\] bind_port: the 2 runs .* cannot all bind port 9000"),
+        ('endpoint_url = "https://proxy.example"', r"\[proxy\] endpoint_url: the 2 runs"),
     ):
-        home = run_toml(tmp_path, **TWO_SEEDS, **{"concurrency = 2": f"concurrency = 2\n{key}"})
+        home = run_toml(
+            tmp_path, **TWO_SEEDS, **{"concurrency = 2": f"concurrency = 2\n\n[proxy]\n{key}"}
+        )
         with pytest.raises(ConfigError, match=why):
             open_runs(home, root=tmp_path / "runs", trainer=GRPO_FILE)
     assert not (tmp_path / "runs").exists()

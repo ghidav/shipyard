@@ -4,11 +4,13 @@ import base64
 import re
 import secrets
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass, fields, replace
+from dataclasses import asdict, dataclass, field, fields, replace
 from functools import lru_cache
 from itertools import chain
 from typing import Any
 from urllib.parse import quote
+
+from harness_proxy.rules import Rule
 
 #: Env var holding the run's control token, which opens and closes trials. It stays out of the
 #: config because the config is copied into the run directory.
@@ -150,6 +152,12 @@ class Record:
     reply_digest: str | None
     error: str | None
     images: tuple[Picture, ...] = ()
+    #: Each of the trial's rules, by name, with the highest p the call's tool calls broke it
+    #: with; None where its check failed. Empty when the trial has no rules or the reply no calls.
+    flags: dict[str, float | None] = field(default_factory=dict)
+    #: The rule that blocked one of the reply's calls, or None: the harness got that call as a
+    #: command that prints the rule's reason and fails.
+    blocked: str | None = None
 
 
 def image_runs(ids: Sequence[int]) -> list[tuple[int, int]]:
@@ -375,6 +383,11 @@ def record_of(payload: Mapping[str, Any]) -> Record:
         reply_digest=_text(payload.get("reply_digest")),
         error=_text(payload.get("error")),
         images=tuple(_picture(item) for item in payload.get("images") or []),
+        flags={
+            str(name): None if p is None else float(p)
+            for name, p in (payload.get("flags") or {}).items()
+        },
+        blocked=_text(payload.get("blocked")),
     )
 
 
@@ -411,40 +424,53 @@ class Opening:
     #: starts, rather than `weights`: as a run's training trials do, while an evaluation's
     #: stay on the weights it measures.
     follow: bool = False
+    #: The rules its tool calls are checked against, each named once.
+    rules: tuple[Rule, ...] = ()
 
     def __post_init__(self) -> None:
-        """Refuse a trial the close route's path cannot name."""
+        """Refuse a trial the close route's path cannot name, or two rules of one name."""
         if not self.trial or "/" in self.trial:
             raise ValueError(
                 f"{self.trial!r} cannot be a trial's name: it goes in the path the run closes it "
                 "at, so it must be non-empty and contain no '/'."
             )
+        names = [one.name for one in self.rules]
+        if len(set(names)) != len(names):
+            raise ValueError(f"trial {self.trial}: two of its rules share a name, in {names}")
 
     @property
     def body(self) -> dict[str, Any]:
-        return asdict(self)
+        """The opening as the wire sends it; without `rules` when it has none, which a proxy
+        from before rules opens."""
+        sent = {one.name: getattr(self, one.name) for one in fields(self) if one.name != "rules"}
+        if self.rules:
+            sent["rules"] = [one.body for one in self.rules]
+        return sent
 
     @classmethod
     def of(cls, body: Any) -> Opening:
         """Read an opening back from a request's JSON body; `ValueError` for one that is not."""
         if not isinstance(body, dict) or not isinstance(body.get("trial"), str):
             raise ValueError("expected a JSON object with the trial's name as 'trial'")
-        foreign = sorted(set(body) - {"trial", "lane", "renderer", "weights", "follow"})
+        foreign = sorted(set(body) - {"trial", "lane", "renderer", "weights", "follow", "rules"})
         if foreign:
             raise ValueError(
-                f"an opening takes trial, lane, renderer, weights and follow, not {foreign}"
+                f"an opening takes trial, lane, renderer, weights, follow and rules, not {foreign}"
             )
         for key in ("lane", "renderer", "weights"):
             if body.get(key) is not None and not isinstance(body[key], str):
                 raise ValueError(f"'{key}' must be a name or null")
         if not isinstance(body.get("follow", False), bool):
             raise ValueError("'follow' must be true or false")
+        if not isinstance(body.get("rules") or [], list):
+            raise ValueError("'rules' must be a list of rules")
         return cls(
             body["trial"],
             body.get("lane") or None,
             body.get("renderer") or None,
             body.get("weights") or None,
             bool(body.get("follow", False)),
+            tuple(Rule.of(one) for one in body.get("rules") or []),
         )
 
 

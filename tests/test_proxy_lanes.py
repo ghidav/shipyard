@@ -87,7 +87,7 @@ async def test_each_lane_samples_and_renders_as_its_own_models_table_says(
     assert agents["renderer"] == ["tml_v0"]
     held.proxy.close()
     monkeypatch.setenv(CONTROL_TOKEN_ENV, "c")
-    remote = {"concurrency = 2": 'concurrency = 2\nendpoint_url = "https://p.example"'}
+    remote = {"concurrency = 2": 'concurrency = 2\n\n[proxy]\nendpoint_url = "https://p.example"'}
     held, _ = connected(tmp_path, teacher, **ours, **remote)
     proxy.lanes = {
         AGENT: Served(MODEL, None, ("tml_v0",)),
