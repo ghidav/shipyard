@@ -19,6 +19,7 @@ from shortuuid import ShortUUID
 from shipyard.config import Config, config_file, load, parsed, runs
 from shipyard.run import files
 from shipyard.run.checkpoint import Checkpoint, found
+from shipyard.run.needs import missing_module
 from shipyard.trainer import Trainer
 
 logger = logging.getLogger(__name__)
@@ -263,7 +264,9 @@ def fingerprint(folder: Path) -> str:
 
 
 def trainer_in(path: Path) -> type[Trainer]:
-    """Return the single `Trainer` subclass a Python file defines, loaded with its folder."""
+    """Return the single `Trainer` subclass a Python file defines, loaded with its folder.
+    Raise `ValueError` for a file that imports a package not installed here, naming the extra
+    that installs it."""
     path = Path(path).resolve()
     package = f"shipyard_recipe_{sha256(str(path.parent).encode()).hexdigest()[:12]}"
     if package not in sys.modules:
@@ -282,6 +285,12 @@ def trainer_in(path: Path) -> type[Trainer]:
         sys.modules[name] = module
         try:
             spec.loader.exec_module(module)
+        except ModuleNotFoundError as missing:
+            del sys.modules[name]
+            said = missing_module(path, missing)
+            if said is None:
+                raise
+            raise ValueError(said) from missing
         except BaseException:
             del sys.modules[name]
             raise

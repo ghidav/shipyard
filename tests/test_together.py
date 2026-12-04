@@ -181,7 +181,9 @@ class FakeResources:
 
 @pytest.fixture
 def provisioned(monkeypatch: pytest.MonkeyPatch) -> list[FakeResources]:
-    """Provision fake Together resources, and return them in the order they were made."""
+    """Provision fake Together resources, with a key the CLI finds set, and return them in the
+    order they were made."""
+    monkeypatch.setenv("TOGETHER_API_KEY", "together-fake")
     made: list[FakeResources] = []
 
     async def provision(model: str, sampler_replicas: int) -> FakeResources:

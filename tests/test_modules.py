@@ -676,12 +676,14 @@ def test_modules_the_run_cannot_read_fail_it_before_anything_is_kept_or_rolled_o
     reason: str,
 ) -> None:
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TINKER_API_KEY", "tml-fake")
     runner = harbor(FakeTrials())
     home = _carrying(tmp_path, modules=modules)
     argv = ["run", str(home), str(GRPO_FILE), "--root", str(tmp_path / "runs")]
     result = CliRunner().invoke(app, argv)
-    assert result.exit_code == 1 and isinstance(result.exception, Inadmissible)
     (directory,) = (tmp_path / "runs").iterdir()
+    assert result.exit_code == 1 and f"run {directory.name} refused: " in result.output
+    assert reason in result.output and "Traceback" not in result.output, "a line, as it is"
     note = files.read_json(directory / files.RUN)["process"]
     assert note["failed"] is True and note["error"].startswith("Inadmissible: ")
     assert reason in note["error"]

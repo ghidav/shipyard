@@ -32,7 +32,7 @@ from shipyard.models.endpoints import LaneEndpoint
 from shipyard.run import files
 from shipyard.run.checkpoint import Checkpoint
 from shipyard.run.data import Lender
-from shipyard.run.logs import Logs, tally
+from shipyard.run.logs import Logs, evaluated, said, spent, tally
 from shipyard.state import State
 
 logger = logging.getLogger(__name__)
@@ -407,6 +407,13 @@ class Trainer:
                 self._cancel_evaluation()
                 await self._stop_spawned()
             await self.checkpoint(FINAL, keep=True)
+        logger.info(
+            "run %s finished at step %d: %s; its rows are in %s",
+            self.directory.name,
+            self.state.steps,
+            spent(self.logs.costs),
+            self.directory / files.METRICS,
+        )
 
     def check(self) -> Connected:
         """Raise `ValueError` for what the run refuses before it opens anything: a recipe that
@@ -457,11 +464,13 @@ class Trainer:
         self._taken, self._updates, self.metrics = [], {}, {}
         self._wait(self.state.steps)
         self._current = self.state.steps + 1
+        began = time.monotonic()
         await self.step()
         await self._finish_evaluation()  # a step that served no new weights is evaluated now
         self.state.steps += 1
         steps = self.state.steps
-        self.logs.step(self._current, self._taken, self._updates, self.metrics)
+        row = self.logs.step(self._current, self._taken, self._updates, self.metrics)
+        logger.info(said(row, self.recipe.steps, time.monotonic() - began))
         if steps == self.recipe.steps:
             self._wait(steps)
             await self._finish_evaluation()
@@ -504,7 +513,7 @@ class Trainer:
             self._evaluating = None
         self._pending = None
         self.state.evaluated = evaluation.step
-        self.logs.evaluation(evaluation)
+        logger.info(evaluated(self.logs.evaluation(evaluation)))
 
     def _cancel_evaluation(self) -> None:
         """Stop the evaluation under way, which a resume runs again."""
