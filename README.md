@@ -36,7 +36,6 @@ As shipped, the run takes about 1 h 45 min and costs about $20: $15 of Tinker an
 - **Settings:** a recipe's settings can be updated in its `run.toml` (model, harnesses, data, learning rate, LoRA rank, ...); you can overwrite them using `--table.key VALUE` on `shipyard run`.
 - **Algorithm:** a recipe defines a `trainer.py` where it subclasses `Trainer` and writes `step` from the primitives `draw`, `rollout` and `update`, giving the sequences their advantages in between; the core holds no algorithm of its own (see [`src/shipyard`](src/shipyard/README.md)).
 - **Recipes:** GRPO, DAPO (also with its rollouts overlapping its updates), rejection-sampling fine-tuning, on-policy distillation and GEPA, in [`recipes/`](recipes/README.md).
-- **Rules:** checks the proxy runs on each tool call of a trial, to flag or block what a task forbids and its tests cannot see: `[[rule]]` tables in a `rules.toml` beside a task's `task.toml` or the run's `run.toml`, each a yes/no question for a decision model or a regex, picked by name in `run.toml`'s `[proxy] rules` (see [ADR 0004](docs/adr/0004-rules.md)).
 - **Skills:** [`skills/`](skills/) teaches a coding agent to write a recipe (`custom-recipes`) and to write and test rules (`custom-rules`). `npx skills add ghidav/shipyard` installs them in your project.
 
 The trainer updates on exactly what the agent sampled: `harness-proxy` serves the model to the harnesses, and records every call's token ids and logprobs.
