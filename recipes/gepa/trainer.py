@@ -17,7 +17,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import random
-from collections.abc import Callable, Coroutine, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from statistics import fmean
 from typing import Any
@@ -28,12 +28,6 @@ from gepa import EvaluationBatch
 from shipyard import Config, Group, Harness, Inadmissible, Modules, Trainer
 
 from .reflect import reflection, rewritten
-
-#: Where the run keeps the reflector's tasks, under its `gepa/`: one folder per proposal.
-REFLECTIONS = "reflections"
-
-#: Waits on the run's event loop for a coroutine started from GEPA's thread.
-Wait = Callable[[Coroutine[Any, Any, Any]], Any]
 
 
 class GEPATrainer(Trainer):
@@ -60,16 +54,12 @@ class GEPATrainer(Trainer):
         self.reflector = self.models["reflector"]
 
     async def step(self) -> None:
-        loop, seed = asyncio.get_running_loop(), self.state.modules
+        seed = self.state.modules
         assert seed is not None
-
-        # GEPA calls its adapter synchronously, from the thread it runs in, while the
-        # rollouts run on the run's own event loop.
-        def wait(work: Coroutine[Any, Any, Any]) -> Any:
-            return asyncio.run_coroutine_threadsafe(work, loop).result()
-
         feedback, pareto = split(self.lender.train, self.recipe.pareto, seed=self.config.data.seed)
-        adapter = Rollouts(self, seed, wait)
+        adapter = Rollouts(self, seed)
+        # GEPA is synchronous: it runs in a thread of its own, and its adapter waits on this
+        # loop for the rollouts.
         result = await asyncio.to_thread(
             gepa.optimize,
             seed_candidate=seed.texts,
@@ -107,10 +97,18 @@ class Rollouts:
     carrying its modules; a proposal is a job of the reflector's, at a task per module to
     rewrite, which holds each trial's task, transcript, reward and test output."""
 
-    def __init__(self, trainer: GEPATrainer, seed: Modules, wait: Wait) -> None:
-        self.trainer, self.seed, self.wait = trainer, seed, wait
+    def __init__(self, trainer: GEPATrainer, seed: Modules) -> None:
+        self.trainer, self.seed = trainer, seed
+        #: The run's event loop, which the rollouts run on.
+        self.loop = asyncio.get_running_loop()
         #: Proposals made so far, each a folder of reflection tasks.
         self.proposed = 0
+
+    def rollout(self, tasks: list[Path], **how: Any) -> list[Group]:
+        """The trainer's `rollout`, called from GEPA's thread: run it on the run's loop, and
+        wait for its groups."""
+        work = self.trainer.rollout(tasks, **how)
+        return asyncio.run_coroutine_threadsafe(work, self.loop).result()
 
     def evaluate(
         self, batch: list[Path], candidate: dict[str, str], capture_traces: bool = False
@@ -125,16 +123,13 @@ class Rollouts:
             logging.getLogger("gepa").warning("a proposal scores 0: %s", refused)
             groups = [Group(task, []) for task in tasks]
         else:
-            trainer = self.trainer
-            groups = self.wait(
-                trainer.rollout(
-                    tasks,
-                    model=trainer.agent,
-                    harness=trainer.recipe.harness,
-                    attempts=trainer.recipe.group_size,
-                    modules=modules,
-                    purpose="search",
-                )
+            groups = self.rollout(
+                tasks,
+                model=self.trainer.agent,
+                harness=self.trainer.recipe.harness,
+                attempts=self.trainer.recipe.group_size,
+                modules=modules,
+                purpose="search",
             )
         found = {group.task: group for group in groups}
         each = [found[task] for task in batch]
@@ -168,34 +163,30 @@ class Rollouts:
         reflective_dataset: Mapping[str, Sequence[Mapping[str, Any]]],
         components_to_update: list[str],
     ) -> dict[str, str]:
-        """Roll the reflector out at a task per module to rewrite, all at once, and return
-        what it wrote; a module it left unwritten keeps its text."""
+        """Roll the reflector out once at a task per module to rewrite, all at once, and
+        return what it wrote; a module it left unwritten keeps its text."""
         self.proposed += 1
-        home = self.trainer.directory / "gepa" / REFLECTIONS / f"{self.proposed:04d}"
-        tasks = {
-            reflection(home / f"{at:02d}", name, candidate[name], reflective_dataset[name]): name
-            for at, name in enumerate(components_to_update)
-        }
-        groups = self.wait(
-            self.trainer.rollout(
-                list(tasks),
-                model=self.trainer.reflector,
-                harness=self.trainer.recipe.reflector_harness,
-                attempts=1,
-                modules=None,
-                purpose="reflection",
-            )
+        home = self.trainer.directory / "gepa" / "reflections" / f"{self.proposed:04d}"
+        groups = self.rollout(
+            [
+                reflection(home / f"{at:02d}", name, candidate[name], reflective_dataset[name])
+                for at, name in enumerate(components_to_update)
+            ],
+            model=self.trainer.reflector,
+            harness=self.trainer.recipe.reflector_harness,
+            attempts=1,
+            modules=None,
+            purpose="reflection",
         )
-        texts = {name: candidate[name] for name in components_to_update}
-        for group in groups:
-            name = tasks[group.task]
-            found = next((t for one in group.trials if (t := rewritten(one)) is not None), None)
-            if found is None:
+        texts = {}
+        for name, group in zip(components_to_update, groups, strict=True):
+            text = rewritten(group.trials[0])
+            if text is None:
                 logging.getLogger("gepa").warning(
                     "the reflector wrote no %s: it keeps its text", name
                 )
-            else:
-                texts[name] = found
+                text = candidate[name]
+            texts[name] = text
         return texts
 
 
