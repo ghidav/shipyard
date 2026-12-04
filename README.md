@@ -10,6 +10,8 @@ Requires **Python 3.12+** and [uv](https://github.com/astral-sh/uv):
 uv tool install shipyard-rl
 ```
 
+A model on Together, Baseten or Fireworks needs the extra of that name, such as `uv tool install "shipyard-rl[fireworks]"`.
+
 ## Quickstart
 
 The recipes train on [Tinker](https://thinkingmachines.ai/tinker/) and run their trials in [Modal](https://modal.com)'s sandboxes, whose calls reach the model through a Cloudflare tunnel this machine opens: install [`cloudflared`](https://github.com/cloudflare/cloudflared), or keep Docker running.
@@ -34,10 +36,12 @@ As shipped, the run takes about 1 h 45 min and costs about $20: $15 of Tinker an
 
 
 - **Settings:** a recipe's settings can be updated in its `run.toml` (model, harnesses, data, learning rate, LoRA rank, ...); you can overwrite them using `--table.key VALUE` on `shipyard run`.
+- **Providers:** a model trains and samples on Tinker by default; `provider = "together"`, `"baseten"` or `"fireworks"` in its `[models.<role>]` trains it there instead, with that extra installed and its key (`TOGETHER_API_KEY`, `BASETEN_API_KEY`, `FIREWORKS_API_KEY`) in `.env`. Baseten and Fireworks run on shared capacity, billed by the token, so nothing bills while idle (see [`models/`](src/shipyard/models/README.md)).
+- **Rules:** a check on each tool call the agent makes: a yes/no question a decision model answers, or a regex. Define rules in a `rules.toml` beside a task's `task.toml` or beside `run.toml`, and turn them on by name in `[proxy] rules`; `[proxy] rules_model` names the decision model on OpenRouter (`OPENROUTER_API_KEY`). A call that breaks a rule is flagged on its record; under a rule with `block = true`, one scoring at least its `threshold` (0.5 unless the rule sets its own) reaches the harness as a command that prints the rule's `reason` and fails (see [ADR 0004](docs/adr/0004-rules.md)).
 - **Algorithm:** a recipe defines a `trainer.py` where it subclasses `Trainer` and writes `step` from the primitives `draw`, `rollout` and `update`, giving the sequences their advantages in between; the core holds no algorithm of its own (see [`src/shipyard`](src/shipyard/README.md)).
 - **Recipes:** GRPO, DAPO (also with its rollouts overlapping its updates), rejection-sampling fine-tuning, on-policy distillation and GEPA, in [`recipes/`](recipes/README.md).
 
-The trainer updates on exactly what the agent sampled: `harness-proxy` serves the model to the harnesses, and records every call's token ids and logprobs.
+The trainer updates on exactly what the agent sampled: `harness-proxy` serves the model to the harnesses, and records every call's token ids and logprobs. Each trial it served keeps `agent/records.json` beside Harbor's `trajectory.json`, in ATIF: every message the model read, and each reply's token ids, logprobs and the weights that answered it.
 
 ## Layout
 
