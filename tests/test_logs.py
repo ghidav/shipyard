@@ -17,7 +17,7 @@ from shipyard.records import Records
 from shipyard.run import files
 from shipyard.run.costs import Costs
 from shipyard.run.directory import open_run
-from shipyard.run.logs import Logs
+from shipyard.run.logs import Logs, evaluated, said, spent
 from shipyard.trainer import Evaluation, Update
 from tests.fakes import Alternating, FakeProxy, Harbor, made
 from tests.runs import GRPO, ONE_STEP, rows, run_toml, train
@@ -223,6 +223,59 @@ async def test_a_steps_row_counts_the_groups_as_its_rollouts_returned_them(
     directory = await train(run_toml(tmp_path, **ONE_STEP), tmp_path / "runs", Twice)
     (row,) = rows(directory)
     assert (row["groups"], row["trials"], len(row["jobs"])) == (2, 4, 2)
+
+
+def test_the_console_says_a_steps_row_an_evaluations_row_and_what_a_run_spent_in_a_line_each() -> (
+    None
+):
+    row = {
+        "step": 3,
+        "groups": 8,
+        "trials": 64,
+        "graded": 61,
+        "masked": 3,
+        "uniform": 2,
+        "reward_mean": 0.421875,
+        "train_tokens": 1_234_567,
+        "update_seconds": 48.2,
+        "kl_v1": 0.00213,
+    }
+    assert said(row, 10, 312.0) == (
+        "step 3 of 10: reward 0.422, 61 of 64 trials graded, 3 masked, 2 of 8 groups with "
+        "nothing to train, trained on 1.2M tokens in 48 s, kl 0.0021; took 5.2 min"
+    )
+    bare = {"step": 1, "groups": 1, "trials": 2, "graded": 0, "masked": 2}
+    assert (
+        said(bare, 1, 4.0)
+        == "step 1 of 1: no trial graded, 0 of 2 trials graded, 2 masked; took 4 s"
+    ), "a step that trained nothing says what its trials came to"
+    row = {"step": 0, "eval_trials": 4, "eval_graded": 3, "eval_masked": 1, "eval_reward_mean": 0.5}
+    assert evaluated(row) == "evaluation of step 0: reward 0.500, 3 of 4 trials graded, 1 masked"
+    costs = Costs()
+    costs.add("tinker", "Qwen/Qwen3-8B", prefill=900_000, sample=200_000, train=150_000)
+    costs.add_sandbox("modal", 640, 5.25 * 3600)
+    assert spent(costs) == (
+        "1.2M tokens of Qwen/Qwen3-8B on tinker; 640 trials in modal over 5.2 h"
+    )
+    assert spent(Costs()) == "nothing"
+
+
+async def test_a_run_says_each_step_and_what_it_spent_as_it_ends(
+    tmp_path: Path,
+    fakes: tuple[FakeProxy, FakeService],
+    harbor: Harbor,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    harbor(Alternating())
+    with caplog.at_level("INFO", logger="shipyard.trainer"):
+        directory = await train(run_toml(tmp_path, **ONE_STEP), tmp_path / "runs")
+    said_ = [one.getMessage() for one in caplog.records if one.name == "shipyard.trainer"]
+    assert any(one.startswith("step 1 of 1: ") for one in said_), said_
+    assert any(
+        one.startswith(f"run {directory.name} finished at step 1: ")
+        and one.endswith(f"its rows are in {directory / files.METRICS}")
+        for one in said_
+    ), said_
 
 
 def test_the_wandb_run_records_no_system_metrics_of_the_machine_it_starts_from(

@@ -32,7 +32,7 @@ shipyard run recipes/dapo                                        # the run write
 As shipped, the run takes about 1 h 45 min and costs about $20: $15 of Tinker and $5 of Modal, measured in November 2026. Add `--recipe.steps 1` to stop after the first step, about 10 minutes and under $2.
 
 > [!IMPORTANT]
-> Add `--dry` to see every setting the run would use, with each default `run.toml` leaves marked, and to check the run without starting it.
+> Add `--dry` to see every setting the run would use, defaults included, and to check the run without starting it: the checks it makes before it opens anything, and the keys and logins it needs here.
 
 > [!TIP]
 > For anything longer than a smoke test, start the run on a cloud VM rather than a laptop, for example in US East, and inside `tmux` so it outlives your SSH session. Every model call passes through the proxy on the machine that started the run, and that machine uploads each update's training data, so a laptop's distance, uplink and sleep slow or stall the whole run.

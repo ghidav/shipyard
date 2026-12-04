@@ -35,7 +35,9 @@ class Mine(Trainer):
 
 
 def _trained(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
-    """Stand in for training, and return the config each run would have trained with."""
+    """Stand in for training, with a Tinker key the CLI finds set, and return the config each
+    run would have trained with."""
+    monkeypatch.setenv("TINKER_API_KEY", "tml-fake")
     trained: list[Any] = []
     monkeypatch.setattr(
         "shipyard.cli._train", lambda going: trained.extend(one.config for one in going)

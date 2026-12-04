@@ -6,13 +6,14 @@ checks only their trials."""
 
 from __future__ import annotations
 
+import os
 import tomllib
 from collections.abc import Iterable
 from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from harness_proxy.rules import Rule
+from harness_proxy.rules import KEY_ENV, Rule
 from shipyard.config import ConfigError
 
 if TYPE_CHECKING:
@@ -39,7 +40,7 @@ def rules_for(task: Path, config: Config) -> tuple[Rule, ...]:
 def check_rules(config: Config, tasks: Iterable[Path]) -> None:
     """Raise `ConfigError`, before anything opens, for a `rules.toml` that does not read as
     rules, a rule `[proxy] rules` picks that no file defines, and a rule that asks a question
-    with no `rules_model` to answer it."""
+    with no `rules_model` to answer it, or no OpenRouter key here for it."""
     names = config.proxy.rules
     if not names:
         return
@@ -68,6 +69,12 @@ def check_rules(config: Config, tasks: Iterable[Path]) -> None:
         problems.append(
             f"[proxy] rules_model: {', '.join(sorted(asking))} asks a question, and no "
             "decision model is named to answer it, such as perplexity/pplx-decider-v1.2"
+        )
+    elif asking and not os.environ.get(KEY_ENV):
+        problems.append(
+            f"[proxy] rules_model: {', '.join(sorted(asking))} asks a question, which "
+            f"{config.proxy.rules_model} answers through OpenRouter, and {KEY_ENV} is not set: "
+            "put it in .env, or export it"
         )
     if problems:
         raise ConfigError(problems)
