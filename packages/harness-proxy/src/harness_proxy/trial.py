@@ -7,7 +7,8 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from harness_proxy.bridge import Index, Reply, render_digest
-from harness_proxy.chat import Caller, Refused
+from harness_proxy.calllog import CallLog
+from harness_proxy.chat import Call, Caller, Refused
 from harness_proxy.cookbook import remembering
 from harness_proxy.wire import (
     BUDGET,
@@ -38,8 +39,8 @@ class Sampled:
 class Trial:
     """A trial the run opened, which its calls sample through until the run closes it: the
     renderer and weights they are answered with, the run's settings it pins on them, the tokens it
-    has sampled, its records, the replies an SDK's retry is sent again, and the bridge's index of
-    the replies a later call may quote."""
+    has sampled, its records and its call log, the replies an SDK's retry is sent again, and the
+    bridge's index of the replies a later call may quote."""
 
     def __init__(
         self,
@@ -78,6 +79,8 @@ class Trial:
         #: limit instead of being turned away.
         self.fill_context = fill_context
         self.records: list[Record] = []
+        #: Each call as the harness made it, in messages, with the reply it got.
+        self.log = CallLog()
         #: Tokens sampled so far.
         self.spoke = 0
         #: Sampled replies the bridge may extend.
@@ -106,10 +109,11 @@ class Trial:
         sampling_params: Any,
         *,
         requested_model: str | None = None,
+        asked: Call | None = None,
     ) -> Sampled:
-        """Sample one reply to `prompt` and record it, or replay the reply an earlier send of the
-        call got; `Refused`, once recorded, for a call past the budget or a prompt past the
-        context."""
+        """Sample one reply to `prompt` and record it, with `asked`, the call as the harness
+        made it, in the call log; or replay the reply an earlier send of the call got. `Refused`,
+        once recorded, for a call past the budget or a prompt past the context."""
         prompt_ids = ids_of(prompt.model_input)
         pictures = pictures_of(prompt.model_input)
         stamp = {
@@ -117,6 +121,7 @@ class Trial:
             "request_id": caller.idempotency_key or caller.request_id,
             "bridged": prompt.bridged,
             "prompt_digests": prompt.digests,
+            "asked": asked,
         }
         pinned = self.pin(sampling_params)
         # Keyed on the params as pinned, before the budget cut, so a retry arriving after
@@ -244,11 +249,13 @@ class Trial:
         bridged: bool = False,
         prompt_digests: tuple[str, ...] = (),
         weights: Any = ...,
+        asked: Call | None = None,
     ) -> Record:
         """Append the trial's next record, numbered from 1, refused and failed calls included,
         under `weights`, the ones that answered it: unless given, the ones it would have taken,
         the trial's own or those its lane published last. A prompt that extends an earlier
-        record's is kept as its extension, so the trial holds each token of a conversation once."""
+        record's is kept as its extension, so the trial holds each token of a conversation once.
+        With `asked`, the call as the harness made it, the call log gets the call's entry."""
         if weights is ...:
             weights = self.lane.served if self.lane is not None else self.weights
         self._seq += 1
@@ -273,6 +280,9 @@ class Trial:
         )
         record = extending(record, self.records)
         self.records.append(record)
+        if asked is not None:
+            # Sent as sampling started: the record is made once the call comes back.
+            self.log.asked(record.seq, record.at - sample_ms / 1000.0, asked, error)
         return record
 
     def reply(

@@ -7,14 +7,14 @@ A trial gives the harness its time limit less a margin, so the harness ends as t
 its record whole. The prompt a trial carries is put before its instruction here, as Harbor's
 installed agents do it, and its skills are where Harbor uploaded them, which the harness reads
 from `HARNESS_SKILLS`. The runner's record of the harness's calls comes back with the trial's
-logs, and the trial's trajectory, which `trial.transcript` reads, is made from it."""
+logs, and the trial's trajectory, which `trial.transcript` reads, is made from it
+(`shipyard.trajectories`)."""
 
 from __future__ import annotations
 
 import json
 import tempfile
 import tomllib
-from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
@@ -23,17 +23,9 @@ from harbor.agents.base import BaseAgent
 from harbor.agents.capabilities import AgentCapabilities
 from harbor.environments.base import BaseEnvironment
 from harbor.models.agent.context import AgentContext
-from harbor.models.trajectories import (
-    Agent,
-    FinalMetrics,
-    Metrics,
-    Observation,
-    ObservationResult,
-    Step,
-    ToolCall,
-    Trajectory,
-)
 from harbor.utils.templating import render_prompt_template
+
+from shipyard.trajectories import trajectory
 
 RUNNER = Path(__file__).with_name("runner.py")
 #: Where the files sit in the sandbox.
@@ -167,7 +159,11 @@ class FileHarness(BaseAgent):
             return
         lines = [json.loads(line) for line in text.splitlines() if line.strip()]
         found = trajectory(
-            lines, session=self.session_id, version=self.version(), model=self.model_name
+            lines,
+            session=self.session_id,
+            agent=self.name(),
+            version=self.version(),
+            model=self.model_name,
         )
         (self.logs_dir / "trajectory.json").write_text(
             json.dumps(found.to_json_dict(), indent=2), encoding="utf-8"
@@ -176,105 +172,3 @@ class FileHarness(BaseAgent):
         if totals is not None:
             context.n_input_tokens = totals.total_prompt_tokens
             context.n_output_tokens = totals.total_completion_tokens
-
-
-def trajectory(
-    lines: list[dict[str, Any]], *, session: str | None, version: str, model: str | None
-) -> Trajectory:
-    """Return the trajectory of a trial from the runner's record of it: a step for each message
-    the harness gave the model, a step for each reply, with what its tool calls gave back as the
-    next call sent it, and a step for each call the proxy refused and for a harness that
-    raised."""
-    steps: list[Step] = []
-    told: set[str] = set()  # the system and user messages already steps
-    waiting: dict[str, Step] = {}  # the step whose call awaits its result, by the call's id
-    tools: list[dict[str, Any]] | None = None
-
-    def add(source: str, at: float, **fields: Any) -> Step:
-        step = Step(step_id=len(steps) + 1, timestamp=_stamp(at), source=source, **fields)
-        steps.append(step)
-        return step
-
-    at = 0.0
-    for line in lines:
-        at = float(line.get("at") or at)
-        tools = tools or line.get("tools")
-        for message in line.get("messages") or []:
-            role, content = message.get("role"), _text(message.get("content"))
-            if role == "tool":
-                step = waiting.pop(str(message.get("tool_call_id")), None)
-                if step is not None:
-                    result = ObservationResult(
-                        source_call_id=str(message.get("tool_call_id")), content=content
-                    )
-                    held = step.observation.results if step.observation else []
-                    step.observation = Observation(results=[*held, result])
-            elif role in ("system", "user"):
-                key = json.dumps([role, content])
-                if key not in told:
-                    told.add(key)
-                    add(role, at, message=content)
-        at += float(line.get("seconds") or 0.0)
-        reply = line.get("reply")
-        if reply is not None:
-            calls = [_call(one) for one in reply.get("tool_calls") or []]
-            usage = line.get("usage") or {}
-            step = add(
-                "agent",
-                at,
-                model_name=model,
-                message=_text(reply.get("content")),
-                reasoning_content=reply.get("reasoning") or None,
-                tool_calls=calls or None,
-                metrics=Metrics(
-                    prompt_tokens=usage.get("prompt_tokens"),
-                    completion_tokens=usage.get("completion_tokens"),
-                ),
-                llm_call_count=1,
-                extra={"finish": line.get("finish"), "kept": line.get("kept")},
-            )
-            waiting.update({call.tool_call_id: step for call in calls})
-        elif "end" not in line:
-            add("system", at, message=f"[the call was not answered] {line.get('error')}")
-        elif line["end"] != "returned":
-            add("system", at, message=f"[the harness: {line['end']}] {line.get('error') or ''}")
-    replies = [step for step in steps if step.source == "agent"]
-    return Trajectory(
-        schema_version="ATIF-v1.7",
-        session_id=session,
-        agent=Agent(
-            name=FileHarness.name(), version=version, model_name=model, tool_definitions=tools
-        ),
-        steps=steps,
-        final_metrics=FinalMetrics(
-            total_prompt_tokens=sum(one.metrics.prompt_tokens or 0 for one in replies),
-            total_completion_tokens=sum(one.metrics.completion_tokens or 0 for one in replies),
-            total_steps=len(steps),
-        ),
-    )
-
-
-def _call(raw: dict[str, Any]) -> ToolCall:
-    function = raw.get("function") or {}
-    try:
-        arguments = json.loads(function.get("arguments") or "{}")
-    except ValueError:
-        arguments = None
-    if not isinstance(arguments, dict):
-        arguments = {"raw": function.get("arguments")}
-    return ToolCall(
-        tool_call_id=str(raw.get("id")),
-        function_name=str(function.get("name")),
-        arguments=arguments,
-    )
-
-
-def _text(content: Any) -> str:
-    """Return a message's content as text: a string as it is, a list as its text parts."""
-    if isinstance(content, list):
-        return "".join(str(part.get("text", "")) for part in content if isinstance(part, dict))
-    return str(content or "")
-
-
-def _stamp(at: float) -> str:
-    return datetime.fromtimestamp(at, UTC).isoformat()
