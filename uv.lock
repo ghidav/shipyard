@@ -1377,7 +1377,7 @@ modal = [
 
 [[package]]
 name = "harness-proxy"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "packages/harness-proxy" }
 dependencies = [
     { name = "aiohttp" },
@@ -3827,7 +3827,7 @@ wheels = [
 
 [[package]]
 name = "shipyard-rl"
-version = "0.2.0"
+version = "0.3.0"
 source = { editable = "." }
 dependencies = [
     { name = "harbor", extra = ["modal"] },

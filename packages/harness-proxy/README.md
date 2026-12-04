@@ -1,10 +1,10 @@
 # harness-proxy
 
-A model server that stands in for a provider to agent harnesses: OpenAI Chat Completions and Anthropic Messages, streaming or not, sampled from Tinker, from Baseten Loops, from Fireworks's serverless training, or from a Together post-training session. The run opens each trial on it, and closing the trial hands back every call the trial made as token ids and sampler logprobs, so a trainer can train on exactly what was sampled, and as its call log, the messages and tools each call sent and the reply it got, so a reader can see what the model read.
+A model server that stands in for a provider to agent harnesses: OpenAI Chat Completions and Anthropic Messages, streaming or not, sampled from Tinker, from Baseten Loops, from Fireworks's serverless training, or from a Together post-training session. The run opens each trial on it, and closing the trial hands back every call the trial made as token ids and sampler logprobs, so a trainer can train on exactly what was sampled, and as its call log, the messages and tools each call sent and the reply it got, so a reader can see what the model read. A trial opened with rules has each tool call checked before the harness gets it, flagged on its record, or blocked.
 
 ```mermaid
 flowchart LR
-    run["the run, through client"] -->|"open: lane, renderer, weights or follow"| trial["trial: budget, records, call log, bridge index"]
+    run["the run, through client"] -->|"open: lane, renderer, weights or follow, rules"| trial["trial: budget, records, call log, bridge index"]
     run -->|"serve: a lane's new weights"| trial
     harness["harness"] -->|"OpenAI or Anthropic call, with the trial's token"| dialect["dialects"]
     dialect --> rendering["rendering: complete the call"]
@@ -26,7 +26,7 @@ It serves the model in one lane, named `agent` unless `--lane` names another, pr
 
 | Route | Token | What |
 |---|---|---|
-| `POST /trials` | control | `{"trial": "<name>", "lane": ..., "renderer": ..., "weights": "tinker://..." \| null, "follow": false}` opens a trial and answers `{"token": ...}`; each but `trial` may be left out: the only lane, its first renderer, its base model. With `"follow": true`, each call takes the weights the lane published last as it starts, instead of `weights`. The same opening asked again answers the same token |
+| `POST /trials` | control | `{"trial": "<name>", "lane": ..., "renderer": ..., "weights": "tinker://..." \| null, "follow": false, "rules": [...]}` opens a trial and answers `{"token": ...}`; each but `trial` may be left out: the only lane, its first renderer, its base model, no rules. With `"follow": true`, each call takes the weights the lane published last as it starts, instead of `weights`. The same opening asked again answers the same token |
 | `POST /lanes/<lane>/serve` | control | `{"weights": "tinker://..." \| null, "version": ...}` publishes the lane's new weights: each call of a trial that follows the lane takes them from then on. `version`, for a backend that serves only the weights published last, is the one it gave them |
 | `POST /v1/chat/completions`, `/v1/messages` | the trial's | the model of the trial's lane, at its weights or the ones the lane published last, rendered with its renderer, recorded under the weights that answered it |
 | `POST /trials/<trial>/close` | control | closes the trial and answers its records, each prompt as a delta of the record it extends, and its call log; a close asked again within 30 minutes answers the same |
@@ -53,7 +53,8 @@ settings = {"lanes": [{"name": "agent", "model": "Qwen/Qwen3-8B"}]}
 proxy = await Proxy.local(settings, host="host.docker.internal")  # or .tunnelled, or .remote
 lanes = await proxy.ready()  # each lane's Served, as /healthz reports it
 await proxy.serve("agent", "tinker://.../sampler_weights/000010")
-token = await proxy.open("trial-0", lane="agent", follow=True)  # or weights="tinker://..."
+# or weights="tinker://...", and rules=[harness_proxy.rules.Rule(...)] to check its tool calls
+token = await proxy.open("trial-0", lane="agent", follow=True)
 # the harness dials proxy.address (proxy.local_address from this machine) with `token`
 await proxy.serve("agent", "tinker://.../sampler_weights/000011")  # its next call takes them
 records = await proxy.close("trial-0")  # harness_proxy.wire.Record, in request order
@@ -64,6 +65,7 @@ proxy.stop()
 - **Lanes:** a proxy serves one or more models, each in a lane of its own, which a trial is opened on. A run lists them in `--settings` as one document, `{"lanes": [...]}`, each lane whole: a `name`, a `model`, and any of its own `renderer`, `temperature`, `top_p`, `top_k`, `max_tokens`, `max_context`, `fill_context`, `metadata`, `backend`, `session`, `base_url` and `api_key_env`. The proxy fills nothing in. A lane needs its model's context length, for the budget and the context fit: its backend reports it, and a lane whose backend cannot must give its own `max_context`, or the proxy refuses to start. `--model` and `--renderer` are shorthand for a document of one lane.
 - **Trials:** each samples the weights it was opened on, or, following its lane, the weights the lane published last as each call starts, through a client its lane holds while a trial or a call uses them; each record names the weights that answered it. A trial keeps its own records, call log, budget and bridge index until it closes. The run opens and closes trials with the control token; a sandbox holds only its own trial's token.
 - **Call log:** an entry per call, numbered as its record, turned away and failed calls included: the messages it sent past the earlier call that sent the most of the same ones (`after`, `kept`), with its system prompt first, the tools it offered when they changed, the reply the harness got and why the model stopped, and its `conversation`. A call that sends an earlier call's messages and then a reply is in that call's conversation; a sub-agent, a compacted history or a side call starts one. An image is written as `{"type": "image"}`, its pixels left to the records.
+- **Rules:** a trial opened with `rules` (`harness_proxy.rules.Rule`, by `name`) has every tool call of each reply checked before the harness gets it. A rule asks a yes/no question (`ask`, with what counts as `yes` and as `no`), which the proxy's `rules_model` in `--settings` answers through OpenRouter's Decisions API with `OPENROUTER_API_KEY`, all of a call's questions in one request; or it searches a regex (`pattern`) in every argument, scoring 1 or 0. A record's `flags` holds each rule's highest p over the reply's calls. Under a rule with `block = true`, a call scoring at least its `threshold` (0.5 unless an `ask` rule sets its own, strictly between 0 and 1) that has a string `command` reaches the harness as a command that prints the rule's `reason` and fails, and the record's `blocked` names the rule; a call without `command` is only flagged. A check that fails or takes over 10 s gives None and blocks nothing. A proxy with no `rules_model` refuses a trial with a rule that asks, and a proxy before 0.2.0 refuses any opening with rules.
 - **Renderers:** a lane's `renderer`, a list, builds each, such as two reasoning efforts; a trial opened with one is rendered with it.
 - **Tunnels:** `Proxy.tunnelled` puts a Cloudflare quick tunnel in front, for sandboxes with no route back (Modal, Daytona). A proxy the run starts stops once the run is gone, leaving no process, port, session or tunnel.
 - **Together:** a lane's `backend = "together"` samples the generator of the run's session (`session`): the weights published last, whatever a trial names, each record naming them by the version that wrote it, text only, stopping on strings or at the end of sequence. It needs `harness-proxy[together]` and `TOGETHER_API_KEY`.
