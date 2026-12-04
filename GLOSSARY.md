@@ -242,6 +242,18 @@ _Avoid_: request, turn (one message of a conversation), tool call
 What the proxy recorded of one trial's calls, each answered, turned away or failed at the sampler, handed to the run when it closes the trial; or that it recorded none because a provider served the trial.
 _Avoid_: calls (reads as tool or function calls), served (already names the weights that answered a call)
 
+**Call log**:
+What the proxy kept of one trial's calls as the harness made them: the messages and tools each sent, past those an earlier call sent, and the reply it got; handed to the run with the records, and kept with them, the model's side of the trial, beside its trajectory.
+_Avoid_: transcript (the trajectory as text), history, trajectory (the harness's account)
+
+**Conversation**:
+One line of a trial's calls in which each sends the messages and reply of the one before; a trial has several when its harness runs sub-agents, compacts its history or makes side calls.
+_Avoid_: thread, session, chain
+
+**Trajectory**:
+What the agent did in one trial, step by step, as its harness tells it, in Harbor's ATIF; the records and call log are the model's side of the same trial.
+_Avoid_: transcript (its text), log, trace
+
 **Turned away**:
 Said of a call the proxy declined without sampling, because the trial's budget or the model's context could not fit it.
 _Avoid_: rejected, refused (also covers malformed calls)

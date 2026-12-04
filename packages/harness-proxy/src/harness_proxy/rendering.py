@@ -43,7 +43,8 @@ class Prompt:
 
 async def complete(call: Call, caller: Caller, trial: Trial, default_max_tokens: int) -> Reply:
     """Render the call with the trial's renderer, sample one reply through the trial, parse it,
-    and index it for the bridge; raise `Refused` if it cannot be sampled."""
+    index it for the bridge, and log the call and its reply; raise `Refused` if it cannot be
+    sampled."""
     renderer = trial.renderer
     if call.tools:
         try:
@@ -87,7 +88,7 @@ async def complete(call: Call, caller: Caller, trial: Trial, default_max_tokens:
         raise Refused(f"invalid sampling parameters: {bad}") from None
     length = prompt.model_input.length
     try:
-        sampled = await trial.sample(caller, prompt, params, requested_model=call.model)
+        sampled = await trial.sample(caller, prompt, params, requested_model=call.model, asked=call)
     except tinker.BadRequestError as failed:
         if any(pattern.search(str(failed)) for pattern in _OVERFLOW):
             raise Refused(
@@ -125,7 +126,7 @@ async def complete(call: Call, caller: Caller, trial: Trial, default_max_tokens:
             # the harness never gets a reply cut at its stop or stripped of its calls as such.
             bridgeable=text == parsed and calls == made,
         )
-    return Reply(
+    reply = Reply(
         text=text,
         thinking=thinking_of(message),
         tool_calls=calls,
@@ -135,6 +136,9 @@ async def complete(call: Call, caller: Caller, trial: Trial, default_max_tokens:
         client_stop=client_stop,
         matched_stop=matched,
     )
+    if sampled.seq is not None:
+        trial.log.replied(sampled.seq, reply)  # before the harness has it to send back
+    return reply
 
 
 def render(messages: Sequence[Message], renderer: Any, index: Index) -> Prompt:
