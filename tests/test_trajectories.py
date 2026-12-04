@@ -127,6 +127,28 @@ def test_each_reply_is_a_step_with_the_tokens_logprobs_and_weights_of_its_call()
     assert (totals.total_completion_tokens, totals.total_cached_tokens) == (7 + 13 + 5, 4)
 
 
+def test_a_reply_s_step_carries_what_the_rules_made_of_its_calls() -> None:
+    given = records()
+    checked = [
+        replace(
+            one, flags={"merge-into-main": 0.93, "reads-tests": None}, blocked="merge-into-main"
+        )
+        if one.seq == 1
+        else replace(one, flags={"merge-into-main": 0.0})
+        if one.seq == 3
+        else one
+        for one in given
+    ]
+    found = made_from(
+        LOG, session="s", agent="pi", version="0.85.1", model="m", records=Records(checked)
+    )
+    called, sub, done = [step for step in found.steps if step.source == "agent"]
+    assert called.extra["flags"] == {"merge-into-main": 0.93, "reads-tests": None}
+    assert called.extra["blocked"] == "merge-into-main"
+    assert done.extra["flags"] == {"merge-into-main": 0.0} and "blocked" not in done.extra
+    assert "flags" not in sub.extra, "a reply no rule checked carries none"
+
+
 def test_a_message_sent_again_is_a_step_each_time_and_history_sent_again_is_not() -> None:
     """A terminal harness gives back its output as a user message, the same text whenever the
     screen did not change; each is one the model read. A sub-agent's call between leaves the

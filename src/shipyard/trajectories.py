@@ -4,7 +4,8 @@ what the model answered, step by step.
 A trial the run's proxy served has its records written as the run closes it (`write`), in
 `agent/records.json`: the model's side of the trial, made from the proxy's call log, with the
 system prompt, the tools and the messages each call sent, as the model read them, and each reply
-with the tokens the model sampled, their logprobs, and the weights that answered it. They sit
+with the tokens the model sampled, their logprobs, the weights that answered it, and what the
+trial's rules made of its tool calls. They sit
 beside the trajectory Harbor made of the harness's own logs, `agent/trajectory.json`, which they
 leave as it is: the harness's account of the trial, which `Trial.steps` and `Trial.transcript`
 read, as do fathom and Diver. A harness given as a file keeps no account of its own, and its
@@ -13,7 +14,9 @@ runner's record is made into its trajectory the same way (`trajectory`).
 Each step's `extra` names the `call` it was, as `requests.jsonl` numbers it, and its
 `conversation`, numbered from 1 in the order of their first calls: a harness's sub-agents, the
 history it compacts and its side calls are each a conversation of their own. A reply's step
-carries the tools its call offered when they are not the trajectory's `tool_definitions`."""
+carries the tools its call offered when they are not the trajectory's `tool_definitions`; and,
+when the trial has rules, its `flags`, each rule's p over the reply's tool calls, and the rule
+that `blocked` one of them."""
 
 from __future__ import annotations
 
@@ -153,6 +156,10 @@ def trajectory(
             noted: dict[str, Any] = {"finish": line.get("finish")}
             if record is not None and record.weights:
                 noted["weights"] = record.weights
+            if record is not None and record.flags:
+                noted["flags"] = record.flags
+            if record is not None and record.blocked:
+                noted["blocked"] = record.blocked
             if changed is not None:
                 noted["tools"] = changed
             step = add(
