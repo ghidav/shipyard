@@ -29,6 +29,8 @@ from shipyard import Config, Group, Harness, Inadmissible, Modules, Trainer
 
 from .reflect import reflection, rewritten
 
+logger = logging.getLogger("gepa")
+
 
 class GEPATrainer(Trainer):
     class Recipe(Trainer.Recipe):
@@ -54,10 +56,11 @@ class GEPATrainer(Trainer):
         self.reflector = self.models["reflector"]
 
     async def step(self) -> None:
+        """Run GEPA's search to its budget, and carry the best candidate from then on."""
         seed = self.state.modules
         assert seed is not None
         feedback, pareto = split(self.lender.train, self.recipe.pareto, seed=self.config.data.seed)
-        adapter = Rollouts(self, seed)
+        adapter = Adapter(self, seed)
         # GEPA is synchronous: it runs in a thread of its own, and its adapter waits on this
         # loop for the rollouts.
         result = await asyncio.to_thread(
@@ -72,12 +75,13 @@ class GEPATrainer(Trainer):
             logger=Logged(),
             seed=self.config.data.seed,
         )
-        best = seed.with_texts(result.best_candidate)  # type: ignore[arg-type]
+        at = result.best_idx
+        best = seed.with_texts(result.candidates[at])
         self.keep(best, "best")
         self.state.modules = best
         self.metrics.update(
             candidates=len(result.candidates),
-            best_score=result.val_aggregate_scores[result.best_idx],
+            best_score=result.val_aggregate_scores[at],
             task_evaluations=result.total_metric_calls,
             reflections=adapter.proposed,
         )
@@ -92,10 +96,9 @@ class GEPATrainer(Trainer):
         )
 
 
-class Rollouts:
-    """GEPA's adapter. A candidate's score on some tasks is a job of the agent's trials
-    carrying its modules; a proposal is a job of the reflector's, at a task per module to
-    rewrite, which holds each trial's task, transcript, reward and test output."""
+class Adapter:
+    """GEPA's adapter, which it calls from its own thread: how a candidate is scored, what the
+    reflector reads, and how it proposes a rewrite. Each call that runs trials is one job."""
 
     def __init__(self, trainer: GEPATrainer, seed: Modules) -> None:
         self.trainer, self.seed = trainer, seed
@@ -113,6 +116,8 @@ class Rollouts:
     def evaluate(
         self, batch: list[Path], candidate: dict[str, str], capture_traces: bool = False
     ) -> EvaluationBatch:
+        """Score `candidate` on the tasks in `batch`: roll the agent out on them carrying its
+        modules, and score each task its mean reward."""
         # GEPA pads a minibatch with tasks it already holds: each is rolled out once, and
         # scored wherever it is.
         tasks = list(dict.fromkeys(batch))
@@ -120,7 +125,7 @@ class Rollouts:
             modules = self.seed.with_texts(candidate)
         except Inadmissible as refused:
             # Not rolled out: it would fail every trial. Scoring nothing, it is never kept.
-            logging.getLogger("gepa").warning("a proposal scores 0: %s", refused)
+            logger.warning("a proposal scores 0: %s", refused)
             groups = [Group(task, []) for task in tasks]
         else:
             groups = self.rollout(
@@ -145,6 +150,8 @@ class Rollouts:
         eval_batch: EvaluationBatch,
         components_to_update: list[str],
     ) -> Mapping[str, Sequence[Mapping[str, Any]]]:
+        """Return what the reflector reads for each module to rewrite: every graded trial's
+        task, reward, transcript and test output."""
         records = [
             {
                 "task": trial.instruction,
@@ -182,9 +189,7 @@ class Rollouts:
         for name, group in zip(components_to_update, groups, strict=True):
             text = rewritten(group.trials[0])
             if text is None:
-                logging.getLogger("gepa").warning(
-                    "the reflector wrote no %s: it keeps its text", name
-                )
+                logger.warning("the reflector wrote no %s: it keeps its text", name)
                 text = candidate[name]
             texts[name] = text
         return texts
@@ -194,7 +199,7 @@ class Logged:
     """GEPA's logger: its lines go to Python's logging rather than over the progress bars."""
 
     def log(self, message: str) -> None:
-        logging.getLogger("gepa").info(message)
+        logger.info(message)
 
 
 def split(tasks: Sequence[Path], pareto: int | None, *, seed: int) -> tuple[list[Path], list[Path]]:
