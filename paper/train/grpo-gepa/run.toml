@@ -1,0 +1,64 @@
+# The paper's interleaved arm: clipped GRPO on Qwen3.8-27B with a round of GEPA's reflection on
+# the prompt and the skill every 10 steps, beside the updates. 80 steps of 6 groups of 16 trials,
+# each one task of tmax-train through one of pi, opencode and openhands-sdk in turn. The il-80
+# row measures its step-80 weights carrying the modules it kept last (../../eval/il-80.toml).
+# From the directory that holds tasks/:
+#   shipyard run paper/train/grpo-gepa
+modules = "../../modules/seed"
+
+[models.agent]
+model = "Qwen/Qwen3.8-27B"
+renderers = "qwen3_8_disable_thinking"
+# Tokens a trial may sample across its calls, as in every arm.
+max_context = 65536
+learning_rate = 2e-5
+lora_rank = 32
+max_tokens = 8192
+fill_context = true
+
+# The reflector, rolled out through `reflector_harness` at a task written for each module it
+# rewrites: it reads the module, the agent's failed attempts and the earlier rewrites as files,
+# and rewrites the module in place.
+[models.reflector]
+model = "claude-sonnet-5-5"
+provider = "anthropic"
+
+[data]
+train = "tmax-train"
+batch_size = 6
+
+[rollout]
+sandbox = "modal"
+# 48 trials sampling at once, 72 alive, as in every arm.
+concurrency = 48
+sandboxes = 72
+setup_timeout = 1800
+# 900 s for the agent, three times TMax's own 300.
+timeout = 900
+
+[recipe]
+steps = 80
+harnesses = [
+    { name = "pi@0.85.1", kwargs = { max_turns = 100 } },
+    { name = "opencode@1.19.6" },
+    # Harbor's openhands-sdk agent: its plain openhands one cannot carry skills.
+    { name = "openhands-sdk@1.64.1", kwargs = { max_iterations = 100 } },
+]
+grade_timeouts = true
+group_size = 16
+substeps = 2
+clip_low = 0.2
+clip_high = 0.28
+max_lag = 4
+reflector_harness = "claude-code"
+# A round after steps 10, 20, ..., 70, reading at most 48 failed trials; a rewrite is checked on
+# 32 held-out tasks, 2 trials each through each harness, carrying each set of modules.
+reflect_every = 10
+reflect_attempts = 48
+per_task = 2
+limits = { prompt = 1200, finishing-a-terminal-task = 2500 }
+held_out = 32
+check_attempts = 2
+
+[checkpoints]
+every = 10

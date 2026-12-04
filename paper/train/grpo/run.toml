@@ -1,0 +1,49 @@
+# The paper's RL arm: clipped GRPO on Qwen3.8-27B, its rollouts overlapping its updates. 80 steps
+# of 6 groups of 16 trials, each one task of tmax-train through one of pi, opencode and
+# openhands-sdk in turn. The rl-80 row measures its step-80 weights (../../eval/rl-80.toml). From
+# the directory that holds tasks/:
+#   shipyard run paper/train/grpo
+modules = "../../modules/seed"
+
+[models.agent]
+model = "Qwen/Qwen3.8-27B"
+renderers = "qwen3_8_disable_thinking"
+# Tokens a trial may sample across its calls, as in every arm.
+max_context = 65536
+learning_rate = 2e-5
+lora_rank = 32
+max_tokens = 8192
+fill_context = true
+
+[data]
+train = "tmax-train"
+batch_size = 6
+
+[rollout]
+sandbox = "modal"
+# 48 trials sampling at once, 72 alive, as in every arm.
+concurrency = 48
+sandboxes = 72
+setup_timeout = 1800
+# 900 s for the agent, three times TMax's own 300.
+timeout = 900
+
+[recipe]
+steps = 80
+harnesses = [
+    { name = "pi@0.85.1", kwargs = { max_turns = 100 } },
+    { name = "opencode@1.19.6" },
+    # Harbor's openhands-sdk agent: its plain openhands one cannot carry skills.
+    { name = "openhands-sdk@1.64.1", kwargs = { max_iterations = 100 } },
+]
+grade_timeouts = true
+group_size = 16
+# Two optimizer steps a step, each on three of the six groups.
+substeps = 2
+clip_low = 0.2
+clip_high = 0.28
+# A group more than 4 updates behind the weights served is left out.
+max_lag = 4
+
+[checkpoints]
+every = 10

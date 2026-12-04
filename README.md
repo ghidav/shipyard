@@ -35,7 +35,8 @@ As shipped, the run takes about 1 h 45 min and costs about $20: $15 of Tinker an
 
 - **Settings:** a recipe's settings can be updated in its `run.toml` (model, harnesses, data, learning rate, LoRA rank, ...); you can overwrite them using `--table.key VALUE` on `shipyard run`.
 - **Algorithm:** a recipe defines a `trainer.py` where it subclasses `Trainer` and writes `step` from the primitives `draw`, `rollout` and `update`, giving the sequences their advantages in between; the core holds no algorithm of its own (see [`src/shipyard`](src/shipyard/README.md)).
-- **Recipes:** GRPO, DAPO (also with its rollouts overlapping its updates), rejection-sampling fine-tuning, on-policy distillation, GEPA, and GRPO with rounds of GEPA's reflection beside its updates, in [`recipes/`](recipes/README.md).
+- **Recipes:** GRPO, DAPO (also with its rollouts overlapping its updates), rejection-sampling fine-tuning, on-policy distillation and GEPA, in [`recipes/`](recipes/README.md).
+- **Paper:** the trainers and configs of the paper's runs, its three arms and the rows of its table, in [`paper/`](paper/README.md).
 
 The trainer updates on exactly what the agent sampled: `harness-proxy` serves the model to the harnesses, and records every call's token ids and logprobs.
 

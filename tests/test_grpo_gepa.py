@@ -1,7 +1,7 @@
-"""Tests for the shipped grpo-gepa recipe: dapo-async's loop with GRPO's scoring and a clipped loss,
-and rounds of reflection beside the steps. A round's reflector reads the failed trials off the
-held-out tasks and rewrites the prompt, and the rewrite is kept only if the agent does better
-carrying it on the held-out tasks, on the same weights."""
+"""Tests for the paper's grpo-gepa trainer (`paper/train/grpo-gepa`): dapo-async's loop with
+GRPO's scoring and a clipped loss, and rounds of reflection beside the steps. A round's reflector
+reads the failed trials off the held-out tasks and rewrites the prompt, and the rewrite is kept
+only if the agent does better carrying it on the held-out tasks, on the same weights."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ from tests.fakes import FakeProxy, Harbor, write_result
 from tests.runs import rows, run_toml, train
 from tests.service import FakeService
 
-TRAINER = Path(__file__).parents[1] / "recipes" / "grpo-gepa" / "trainer.py"
+TRAINER = Path(__file__).parents[1] / "paper" / "train" / "grpo-gepa" / "trainer.py"
 #: The recipe's `reflect.py`, as its trainer imports it.
 REFLECT = importlib.import_module(trainer_in(TRAINER).__module__.rpartition(".")[0] + ".reflect")
 TRAINED = importlib.import_module(trainer_in(TRAINER).__module__)

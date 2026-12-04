@@ -362,16 +362,27 @@ class GRPOGEPATrainer(Trainer):
     # The test set.
 
     async def evaluate(self, tasks: list[Path]) -> list[Group]:
-        """Roll the test tasks out through every harness at once, and add each harness's mean
-        reward to the row."""
+        """Roll the test tasks out through every harness at once. The run's row has their mean
+        reward together, and `evaluations.jsonl` each harness's."""
         by_harness = await self.through_each_harness(
             tasks, self.recipe.test_group_size or self.recipe.group_size, self.state.modules
         )
-        for harness, groups in zip(self.recipe.harnesses, by_harness, strict=True):
-            rewards = [reward for group in groups for reward in group.rewards]
-            self.metrics[f"eval_{harness.bare}_reward_mean"] = fmean(rewards) if rewards else None
-            self.metrics[f"eval_{harness.bare}_graded"] = len(rewards)
-        return [group for groups in by_harness for group in groups]
+        groups = [group for of in by_harness for group in of]
+        self.evaluated(groups)
+        return groups
+
+    def evaluated(self, groups: list[Group]) -> None:
+        """Write each harness's mean reward and graded trials on the test set in
+        `evaluations.jsonl`, at the step whose weights they measure."""
+        line: dict[str, Any] = {"step": self.state.steps}
+        for harness in self.recipe.harnesses:
+            rewards = [r for group in groups if ran(group) == harness for r in group.rewards]
+            line[harness.bare] = {
+                "reward_mean": fmean(rewards) if rewards else None,
+                "graded": len(rewards),
+            }
+        with (self.directory / "evaluations.jsonl").open("a", encoding="utf-8") as out:
+            out.write(json.dumps(line) + "\n")
 
     async def through_each_harness(
         self, tasks: list[Path], attempts: int, modules: Modules | None, purpose: str | None = None

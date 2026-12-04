@@ -1,9 +1,9 @@
-"""GEPA's reflection as a Harbor task, as `gepa`'s `reflect.py`, in its wide form: the reflector
-is given failed attempts at many different tasks, an index to find its way through them, the
-earlier rewrites of the module with what became of each, and a limit on the characters of the
-module it writes, which the task's tests enforce. Read from a few tasks, a reflector writes those
-tasks' fixes into the module (their paths, tools and error messages), which grows at every round
-and helps on no other task."""
+"""GEPA's reflection as a Harbor task, as `recipes/gepa`'s `reflect.py`, in its wide form: the
+reflector is given failed attempts at many different tasks, an index to find its way through
+them, the earlier rewrites of the module with what became of each, and a limit on the characters
+of the module it writes, which the task's tests enforce. Read from a few tasks, a reflector
+writes those tasks' fixes into the module (their paths, tools and error messages), which grows at
+every round and helps on no other task."""
 
 from __future__ import annotations
 
