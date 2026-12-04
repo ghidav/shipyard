@@ -53,7 +53,8 @@ settings = {"lanes": [{"name": "agent", "model": "Qwen/Qwen3-8B"}]}
 proxy = await Proxy.local(settings, host="host.docker.internal")  # or .tunnelled, or .remote
 lanes = await proxy.ready()  # each lane's Served, as /healthz reports it
 await proxy.serve("agent", "tinker://.../sampler_weights/000010")
-token = await proxy.open("trial-0", lane="agent", follow=True)  # or weights="tinker://...", rules=[Rule(...)]
+# or weights="tinker://...", and rules=[harness_proxy.rules.Rule(...)] to check its tool calls
+token = await proxy.open("trial-0", lane="agent", follow=True)
 # the harness dials proxy.address (proxy.local_address from this machine) with `token`
 await proxy.serve("agent", "tinker://.../sampler_weights/000011")  # its next call takes them
 records = await proxy.close("trial-0")  # harness_proxy.wire.Record, in request order
