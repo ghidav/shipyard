@@ -6,7 +6,7 @@ After every `reflect_every`-th step but the last, a round starts beside the step
 
 | | |
 | --- | --- |
-| **Models** | `[models.agent]`: `Qwen/Qwen3.8-27B` on Tinker, thinking off, trained; through `pi`, `opencode` and `openhands-sdk`, `[recipe] harnesses`; `[models.reflector]`: the model that rewrites the modules, Claude through `claude-code` |
+| **Models** | `[models.agent]`: `Qwen/Qwen3.8-27B` on Tinker, thinking off, trained; through `pi` and `opencode`, `[recipe] harnesses`; `[models.reflector]`: the model that rewrites the modules, Claude through `claude-code` |
 | **Data** | `tmax-train`: 80 steps of 6 groups, 16 trials each; a round after every 10th step, each checked on 32 held-out tasks, 2 trials a task and harness on each side |
 | **Modules** | [`../../modules/seed`](../../modules/seed/): the prompt and the `finishing-a-terminal-task` skill every arm starts from |
 | **Sandbox** | Modal |
@@ -19,10 +19,9 @@ shipyard run paper/train/grpo-gepa
 
 Each step's row adds `lag_mean`, `lag_max` and `stale`, as `dapo-async`'s; `<harness>_trials` and `<harness>_reward_mean` for each harness; `rewrites` and `kept` so far, and `reflecting`, whether a round is under way; and, once a round has checked a rewrite, `check_old`, `check_new` and `check_kept`. With a `[data] test`, each harness's test reward goes to `evaluations.jsonl`.
 
-## What ran
+## Where it comes from
 
-`run.toml` holds the settings of the run behind the il-80 row, `grpo-gepa-async-wide-27b__s2w9GzM` (2 Dec 2026), as if on Tinker ([`../../README.md`](../../README.md) says what that leaves out). The row measures its step-80 weights carrying the second rewrite it kept, [`../../modules/il-80`](../../modules/il-80/). `trainer.py` and `reflect.py` are that run's code, tidied to be read; besides the server's plumbing they differ from it in these ways:
+`run.toml` is adapted for Tinker from the config of the run behind the il-80 row, `grpo-gepa-async-wide-27b__s2w9GzM` (2 Dec 2026); [`../../README.md`](../../README.md) says how. The row measures its step-80 weights carrying the second rewrite it kept, [`../../modules/il-80`](../../modules/il-80/). `trainer.py` and `reflect.py` are that run's code, tidied to be read; besides the server's plumbing they differ from it in these ways:
 
-- **The check's harnesses.** The run checked a rewrite through `pi` and `opencode` only (`check_harnesses`, 128 trials a side); this trainer checks through every harness the agent trains through (192 a side with the three).
 - **Left out.** The run dropped sequences that held images (a limit of the SkyRL server's vLLM), and could seed the reflector's history from a `tried.json`.
 - **Small changes.** An attempt names its task and harness in fields of its own, where the run put them in a prefix and read them back with a regex; attempts are grouped by task folder, not instruction text; the trainer drops a rewrite over its limit itself, not only the task's tests; the unused `check_tasks` is gone; three stacked trainer classes are one, and two `reflect.py` variants are one.

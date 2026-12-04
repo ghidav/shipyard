@@ -4,7 +4,7 @@ GRPO on the weights in [`dapo-async`](../../../recipes/dapo-async/)'s loop: work
 
 | | |
 | --- | --- |
-| **Models** | `[models.agent]`: `Qwen/Qwen3.8-27B` on Tinker, thinking off, trained; through `pi`, `opencode` and `openhands-sdk`, `[recipe] harnesses` |
+| **Models** | `[models.agent]`: `Qwen/Qwen3.8-27B` on Tinker, thinking off, trained; through `pi` and `opencode`, `[recipe] harnesses` |
 | **Data** | `tmax-train`: 80 steps of 6 groups, 16 trials each |
 | **Modules** | [`../../modules/seed`](../../modules/seed/): the prompt and the `finishing-a-terminal-task` skill every arm starts from |
 | **Sandbox** | Modal |
@@ -17,6 +17,6 @@ shipyard run paper/train/grpo
 
 Each step's row adds `lag_mean`, `lag_max` and `stale`, and `<harness>_trials` and `<harness>_reward_mean` for each harness. With a `[data] test`, each harness's test reward goes to `evaluations.jsonl`.
 
-## What ran
+## Where it comes from
 
-`run.toml` holds the settings of the run behind the rl-80 row, `grpo-async-27b__xEZE53A` (29 Nov 2026), as if on Tinker ([`../../README.md`](../../README.md) says what that leaves out); the row measures its step-80 weights. `trainer.py` is that run's code, tidied to be read: the same algorithm, with each group's harness read from its trials rather than carried beside it.
+`run.toml` is adapted for Tinker from the config of the run behind the rl-80 row, `grpo-async-27b__xEZE53A` (29 Nov 2026); [`../../README.md`](../../README.md) says how. The row measures its step-80 weights. `trainer.py` is that run's code, tidied to be read: the same algorithm, with each group's harness read from its trials rather than carried beside it.

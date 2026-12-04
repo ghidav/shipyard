@@ -17,6 +17,6 @@ shipyard run paper/train/gepa
 
 The run's row adds `candidates`, `best_score`, `task_evaluations` and `reflections`. With a `[data] test`, each harness's test reward goes to `evaluations.jsonl`.
 
-## What ran
+## Where it comes from
 
-`run.toml` holds the settings of the run behind the gepa-lora row, `gepa-wide-27b__HR7jHXY` (2 Dec 2026), as if on Tinker ([`../../README.md`](../../README.md) says what that leaves out). The row measures the base model carrying the modules it found best, [`../../modules/gepa-lora`](../../modules/gepa-lora/). `trainer.py` is that run's code, tidied to be read: the two stacked trainer classes and two adapters it was built from are one of each; an attempt names its task and harness in fields of its own, where the run marked the harness in a prefix; and a module with no limit stops the run before the search, where the run would have failed at its first proposal.
+`run.toml` is adapted for Tinker from the config of the run behind the gepa-lora row, `gepa-wide-27b__HR7jHXY` (2 Dec 2026); [`../../README.md`](../../README.md) says how. The row measures the base model carrying the modules it found best, [`../../modules/gepa-lora`](../../modules/gepa-lora/). `trainer.py` is that run's code, tidied to be read: the two stacked trainer classes and two adapters it was built from are one of each; an attempt names its task and harness in fields of its own, where the run marked the harness in a prefix; and a module with no limit stops the run before the search, where the run would have failed at its first proposal.
