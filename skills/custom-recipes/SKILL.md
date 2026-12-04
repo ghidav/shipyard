@@ -74,7 +74,7 @@ class MyTrainer(Trainer):
 ```
 
 - `trainer.py` defines one `Trainer` subclass. Its folder loads as a package, so helper files beside it import relatively: `from .helpers import shaped`.
-- `Recipe` declares the recipe's own `[recipe]` keys. A nested table such as `[recipe.reflector]` is a field typed by a pydantic model, as in gepa's `reflect.py`.
+- `Recipe` declares the recipe's own `[recipe]` keys. A nested table such as `[recipe.reflector_harness]` is a field typed by a pydantic model, as gepa's `reflector_harness: Harness`.
 - The recipe writes `step`, and `evaluate(self, tasks) -> list[Group]` when the config has `[data] test`; `score` is the recipe's own method, called from its `step`. The run refuses a trainer missing either.
 - Read every model the config names in `__init__`, as `self.models[role]`, and set `training = True` there on each one the recipe trains: the run refuses a model the recipe never reads, a model in training with no `learning_rate`, and `training` set once the run has opened the model.
 - On the trainer: `self.recipe`, the `[recipe]` table as your `Recipe`; `self.config`, the whole `run.toml`; `self.state`, your `State`; `self.models`; `self.lender.train` and `.test`, every task path.
