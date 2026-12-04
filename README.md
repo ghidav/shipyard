@@ -48,7 +48,7 @@ As shipped, the run takes about 1 h 45 min and costs about $20: $15 of Tinker an
 - **Paper:** the trainers and configs of the paper's runs, its three arms and the rows of its table, in [`paper/`](paper/README.md).
 - **Skills:** [`skills/`](skills/) teaches a coding agent to write a recipe (`custom-recipes`) and to write and test rules (`custom-rules`). `npx skills add ghidav/shipyard` installs them in your project.
 
-The trainer updates on exactly what the agent sampled: `harness-proxy` serves the model to the harnesses, and records every call's token ids and logprobs. Each trial it served keeps `agent/records.json` beside Harbor's `trajectory.json`, in ATIF: every message the model read, and each reply's token ids, logprobs and the weights that answered it.
+The trainer updates on exactly what the agent sampled: `harness-proxy` serves the model to the harnesses, and records every call's token ids and logprobs. Each trial it served keeps `agent/records.json` beside Harbor's `trajectory.json`, in ATIF: every message the model read, and each reply's token ids, logprobs and the weights that answered it, and, under rules, what they made of its tool calls.
 
 ## Layout
 
@@ -56,6 +56,7 @@ The trainer updates on exactly what the agent sampled: `harness-proxy` serves th
 src/shipyard/            the Trainer API, with models/, jobs/ and run/
 packages/harness-proxy/  serves the agent to its harnesses, and records every call
 recipes/                 the built-in recipes
+paper/                   the paper's runs: its arms, its eval and a config per table row
 skills/                  skills for coding agents: writing recipes, and writing and testing rules
 ```
 
