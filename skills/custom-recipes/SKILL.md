@@ -17,7 +17,7 @@ Start from the shipped recipe closest to your algorithm; `shipyard init` copies 
 | `rft-async` | rejection-sampling fine-tuning: cross-entropy on correct rollouts, the agent's own or a teacher's | `loss="cross_entropy"`, one model sampling for another, weights as a mean over the kept tokens |
 | `opd` | on-policy distillation: each token's advantage is the teacher's logprob less the agent's | a second model, scored with `logprobs` |
 | `gepa` | a search over the prompt and skills, no weight update | modules, a model asked for text through a Harbor task (`reflect.py`) |
-| `grpo-gepa` | `grpo` on the weights, with `gepa`'s search over the prompt and skills between updates | an update and a search in one run: a search on a schedule inside `step`, the modules it finds carried by every rollout after it |
+| `grpo-gepa` | GRPO on the weights, with rounds of GEPA's reflection on the prompt and skills beside the updates | a round under `spawn` beside the steps, several harnesses in turn, a rewrite checked on held-out tasks before the groups after carry it |
 
 ## run.toml
 

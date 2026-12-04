@@ -10,7 +10,7 @@ Each folder is a recipe: a `run.toml` with every setting, and a `trainer.py` who
 | [`rft-async`](rft-async/) | Rejection-sampling fine-tuning, its sampling overlapping its updates: the agent learns the correct rollouts, a teacher's or its own, every kept token weighing the same | `agent`, trained; `teacher` (optional) | `cross_entropy` |
 | [`opd`](opd/) | On-policy distillation: each token's advantage is the teacher's logprob minus the agent's | `agent`, trained; `teacher` | `importance_sampling` |
 | [`gepa`](gepa/) | GEPA: a search over the prompt and skills, with no weight update; needs `shipyard-rl[gepa]` | `agent`; `reflector` | none |
-| [`grpo-gepa`](grpo-gepa/) | `grpo`'s updates, with `gepa`'s search over the prompt and skills before the first, every few steps, and after the last, on the weights served then; needs `shipyard-rl[gepa]` | `agent`, trained; `reflector` | `importance_sampling` |
+| [`grpo-gepa`](grpo-gepa/) | GRPO in `dapo-async`'s loop, with rounds of GEPA's reflection on the prompt and skills beside the updates, a rewrite kept only if it does better on held-out tasks | `agent`, trained; `reflector` | `ppo`, clipped asymmetrically |
 
 Each folder's `README.md` says what its recipe needs. A recipe is its `run.toml` and its `trainer.py` together: the core holds no algorithm of its own.
 

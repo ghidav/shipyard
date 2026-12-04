@@ -1,20 +1,22 @@
 # GRPO with GEPA (`grpo-gepa`)
 
-[`grpo`](../grpo/)'s updates on the weights, with [`gepa`](../gepa/)'s search over the prompt and skills the agent carries (`modules/`) between them, as BetterTogether ([Soylu et al., 2024](https://arxiv.org/abs/2407.10930)) alternates prompt optimization and fine-tuning. A search runs before the first step (`search_first`), before every `search_every`-th step after it, and after the last step's update (`search_last`): it starts from the modules the run carries, scores its candidates on the weights served then, and the best it finds on its held-out tasks is carried from then on, by the updates' rollouts and the test set's. Each search keeps its modules in the run as `modules/step-<n>/` (`modules/last/` for the one after the last step), and its state and the reflector's tasks under `gepa/step-<n>/`.
+GRPO on the weights, with rounds of GEPA's reflection ([Agrawal et al., 2025](https://arxiv.org/abs/2507.19457)) on the prompt and skills the agent carries (`modules/`) beside the updates. The weights learn in [`dapo-async`](../dapo-async/)'s loop, with GRPO's scoring (each reward less its group's mean) and `ppo` clipped asymmetrically; each group runs through the next of `harnesses` in turn.
+
+After every `reflect_every`-th step but the last, a round starts beside the steps, so the training does not wait for it. The reflector reads the trials that failed since the last round, many tasks wide, and rewrites each module within its limit of characters, shown the earlier rounds' rewrites and what became of them (`reflect.py`). The rewrite is kept only if the agent does better carrying it on `held_out` training tasks the reflector never reads, against the modules carried, on the same weights; the groups that start after take it. The run keeps each kept rewrite as `modules/kept-<n>/`, each round's tasks under `reflections/<step>/`, and a line for each round in `reflections.jsonl`.
 
 | | |
 | --- | --- |
-| **Models** | `[models.agent]`: `Qwen/Qwen3.5-9B` on Tinker, trained; through `pi`, `[recipe] harness`; `[models.reflector]`: the model that rewrites the modules, Claude through `claude-code` |
-| **Data** | `reasoning-gym-easy`: 10 steps of 8 tasks, 8 trials each; searches before steps 1 and 6 and after step 10, each at most 150 task evaluations of 2 trials, 30 tasks held out |
+| **Models** | `[models.agent]`: `Qwen/Qwen3.5-9B` on Tinker, trained; through `pi`, `[recipe] harnesses`; `[models.reflector]`: the model that rewrites the modules, Claude through `claude-code` |
+| **Data** | `reasoning-gym-easy`: 10 steps of 8 groups, 8 trials each, 9 groups rolling out; a round after steps 3, 6 and 9, each checked on 16 held-out tasks, 2 trials a task on each side |
 | **Sandbox** | Modal (set `[rollout] sandbox = "docker"` to run trials on this machine) |
-| **Needs** | `TINKER_API_KEY`, `ANTHROPIC_API_KEY` (the reflector's harness); a Modal login for the sandboxes (`uvx modal setup`), and `cloudflared` or a running Docker for the tunnel that carries their calls to this machine; the `gepa` extra: `uv tool install "shipyard-rl[gepa]"` |
-| **`[recipe]`** | `harness`, `group_size`, `reflector_harness` (a name, or a table with `name`, `env` and `kwargs`), `search_every`, `budget`, `search_group_size`, `minibatch`; `search_first` (optional: unset, true), `search_last` (optional: unset, false), `test_group_size` (optional: unset, `group_size`), `pareto` (optional: unset, two thirds of the tasks) |
+| **Needs** | `TINKER_API_KEY`, `ANTHROPIC_API_KEY` (the reflector's harness); a Modal login for the sandboxes (`uvx modal setup`), and `cloudflared` or a running Docker for the tunnel that carries their calls to this machine |
+| **`[recipe]`** | `harnesses`, `group_size`, `substeps`, `clip_low`, `clip_high`, `reflector_harness`, `reflect_every`, `limits` (the most characters of each module, by name), `held_out`; `reflect_attempts` (optional: unset, 48), `per_task` (optional: unset, 2), `check_attempts` (optional: unset, 2), `in_flight` (optional: unset, half again the groups `[rollout] sandboxes` holds), `max_lag` (optional: unset, any lag), `test_group_size` (optional: unset, `group_size`) |
 
 ```sh
 uvx harbor@0.24.0 datasets download reasoning-gym-easy -o tasks
 shipyard run recipes/grpo-gepa
 ```
 
-Other schedules are settings: `search_every = 0` searches once and then trains (GEPA, then GRPO), and `search_first = false`, `search_every = 0`, `search_last = true` trains and then searches the trained weights (GRPO, then GEPA). A search's row keys start with `search_` (`last_search_` after the last step): `seed_score` and `best_score`, the mean reward on the held-out tasks of the modules it started from and of those it keeps; `changed`, whether it kept new ones; `candidates`, `task_evaluations` and `reflections`.
+Each step's row adds `lag_mean`, `lag_max` and `stale`, as `dapo-async`'s; `<harness>_trials` and `<harness>_reward_mean` for each harness; `rewrites` and `kept` so far, and `reflecting`, whether a round is under way; and, once a round has checked a rewrite, `check_old`, `check_new` and `check_kept`.
 
-`run.toml` holds every setting; `trainer.py` holds the algorithm, step by step, and the search; `reflect.py` is `gepa`'s.
+`run.toml` holds every setting; `trainer.py` holds the algorithm, step by step, and the rounds.

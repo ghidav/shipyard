@@ -1,7 +1,6 @@
-# GRPO on Reasoning Gym's easy split, with GEPA searching the prompt the agent carries before the
-# first step, before step 6, and after the last, Claude rewriting it: 10 steps of 8 tasks, 8 trials
-# each, a short run to raise `steps` from. Run it with trainer.py; it needs the `gepa` extra and
-# ANTHROPIC_API_KEY.
+# GRPO on Reasoning Gym's easy split, its rollouts overlapping its updates, with a round of GEPA's
+# reflection on the prompt the agent carries every 3 steps, beside them: 10 steps of 8 groups, 8
+# trials each, Claude rewriting the prompt. Run it with trainer.py; it needs ANTHROPIC_API_KEY.
 modules = "modules"
 
 [models.agent]
@@ -11,8 +10,8 @@ lora_rank = 32
 max_tokens = 8192
 
 # The reflector, rolled out through `reflector_harness` at a task written for each module it
-# rewrites: it reads the module and the agent's attempts as files, and rewrites the module in
-# place.
+# rewrites: it reads the module, the agent's failed attempts and the earlier rewrites as files,
+# and rewrites the module in place.
 [models.reflector]
 model = "claude-sonnet-5-5"
 provider = "anthropic"
@@ -24,20 +23,28 @@ batch_size = 8
 [rollout]
 sandbox = "modal"
 concurrency = 32
+# Trials alive at once: the 16 beyond concurrency get ready and run their tests while others
+# sample. The recipe keeps half again the groups they hold rolling out: 9.
+sandboxes = 48
 setup_timeout = 900
 
 [recipe]
 steps = 10
-harness = "pi@0.85.1"
+# Each group takes the next harness in turn; a list of several mixes them.
+harnesses = ["pi@0.85.1"]
 group_size = 8
+substeps = 2
+clip_low = 0.2
+clip_high = 0.28
+max_lag = 4
 reflector_harness = "claude-code"
-search_first = true
-search_every = 5
-search_last = true
-budget = 150
-search_group_size = 2
-pareto = 30
-minibatch = 3
+# A round after steps 3, 6 and 9, reading at most 48 failed trials; a rewrite is checked on 16
+# held-out tasks, 2 trials each through each harness, carrying each set of modules: 64 trials.
+reflect_every = 3
+reflect_attempts = 48
+limits = { prompt = 1200 }
+held_out = 16
+check_attempts = 2
 
 [checkpoints]
-every = 5
+every = 10

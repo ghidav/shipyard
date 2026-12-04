@@ -1,130 +1,210 @@
-"""GRPO (Shao et al., arXiv 2402.03300) on the weights, with GEPA (Agrawal et al., arXiv
-2507.19457) searching the modules the agent carries, its prompt and skills, between updates, as
-BetterTogether (Soylu et al., arXiv 2407.10930) alternates prompt optimization and fine-tuning.
+"""GRPO on the weights, with rounds of GEPA's reflection (Agrawal et al., arXiv 2507.19457) on the
+modules the agent carries, its prompt and skills, beside the updates.
 
-Each step is `grpo`'s: the agent is rolled out on a batch carrying the run's modules, each
-trial's advantage is its reward minus its group's mean, a group of equal rewards teaches nothing,
-and the loss is importance sampling against the sampler's logprobs. A search runs before the
-first step's rollout (`search_first`), before the rollout of every `search_every`-th step after
-it, and after the last step's update (`search_last`). A search is `gepa`'s, through the `gepa`
-library, seeded with the modules the run carries, and scores its candidates on the weights served
-then: the agent is rolled out on some tasks as one job carrying a candidate, and a task scores
-its mean reward. To propose a candidate, the reflector, `[models.reflector]`, is rolled out
-through `[recipe] reflector_harness` at a task written for each module to rewrite (`reflect.py`).
-The candidate the search finds best on its held-out tasks is carried from then on, by the
-updates' rollouts and the test set's alike, and kept in the run as `modules/<when>/`.
+The weights learn as in `dapo-async`'s loop, with GRPO's scoring and a clipped loss. Workers keep
+`in_flight` groups rolling out, each `group_size` trials of one task through the next of
+`harnesses` in turn, and hand each group over once its last trial ends. Each step takes the groups
+in the order they finished until a batch's worth have rewards that differ, gives each trial its
+reward minus its group's mean, and updates with `ppo`, clipped at `clip_low` below 1 and
+`clip_high` above, while the next ones sample. A group more than `max_lag` updates behind is left
+out, and its task goes out again.
 
-The search starts from the modules carried, which it scores on the held-out tasks first, and
-keeps the best it scores there: a search never carries modules that scored below the ones it
-started from on the weights it scored them on. It needs the `gepa` extra and `modules`."""
+The modules: after every `reflect_every`-th step but the last, a round starts beside the steps, so
+the training does not wait for it. The reflector, `[models.reflector]`, reads at most
+`reflect_attempts` of the trials that failed since the last round, the newest first and at most
+`per_task` of a task, and rewrites each module in at most `limits[<its name>]` characters, shown
+the earlier rounds' rewrites and what became of them (`reflect.py`). The rewrite is checked as
+GEPA checks a proposal: `held_out` training tasks, drawn once with `[data] seed`, are rolled out
+`check_attempts` times through each harness carrying the modules carried and carrying the
+rewrite, side by side on the same weights, and it is kept only if its mean reward is higher. The
+groups that start after take it. The agent still trains on the held-out tasks; the reflector never
+reads an attempt at one, and the check's trials are not trained on. The last step waits for a
+round under way, and a round that fails is logged and leaves the modules as they are.
+
+The run keeps each rewrite kept as `modules/kept-<n>/`, each round's reflection tasks under
+`reflections/<step>/`, and a line for each round in `reflections.jsonl`."""
 
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import random
-from collections.abc import Callable, Coroutine, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Sequence
+from itertools import count
 from pathlib import Path
 from statistics import fmean
 from typing import Any
 
-import gepa
-from gepa import EvaluationBatch
 from pydantic import Field
 
 from shipyard import Config, Group, Harness, Inadmissible, Modules, Trainer
 
-from .reflect import reflection, rewritten
+from .reflect import failure, picked, reflection, rewritten
 
-#: Where the run keeps each search's state and reflection tasks: `gepa/<when>/`.
-SEARCHES = "gepa"
-#: Where a search keeps the reflector's tasks, under its own folder: one folder per proposal.
+logger = logging.getLogger(__name__)
+
+#: Where the run keeps each round's reflection tasks, and the line it writes for each round.
 REFLECTIONS = "reflections"
-#: What a search after the last step's update is named, in its folders and its row's keys.
-LAST = "last"
-
-#: Waits on the run's event loop for a coroutine started from GEPA's thread.
-Wait = Callable[[Coroutine[Any, Any, Any]], Any]
-
-
-@dataclass(frozen=True)
-class Found:
-    """What one search found: the modules it keeps, and what its row says of it."""
-
-    modules: Modules
-    #: Candidates it scored on the held-out tasks, the modules it started from included.
-    candidates: int
-    #: Mean reward on the held-out tasks of the modules it started from, and of those it keeps.
-    seed_score: float
-    best_score: float
-    #: Task evaluations it ran, each `search_group_size` trials, and proposals it made.
-    task_evaluations: int
-    reflections: int
-
-    @property
-    def changed(self) -> bool:
-        """Whether it keeps other modules than it started from: ones that scored higher."""
-        return self.best_score > self.seed_score
+ROUNDS = "reflections.jsonl"
 
 
 class GRPOGEPATrainer(Trainer):
     class Recipe(Trainer.Recipe):
-        #: The harness the agent runs through.
-        harness: Harness
-        #: Trials per task in a step's rollout, whose rewards are compared with each other.
+        #: The harnesses the agent runs through: each group takes the next one in turn.
+        harnesses: list[Harness] = Field(min_length=1)
+        #: Trials per task in a group, whose rewards are compared with each other.
         group_size: int
-        #: Trials per test task; unset, `group_size`.
+        #: Trials per test task and harness; unset, `group_size`.
         test_group_size: int | None = None
+        #: Optimizer steps each update takes, on a share of the groups each.
+        substeps: int
+        #: How far below and above 1 a token's ratio may go before `ppo` clips it.
+        clip_low: float
+        clip_high: float
+        #: Groups rolling out at once; unset, half again the groups `[rollout] sandboxes` holds,
+        #: so the slots a group's finished trials free never wait on its last.
+        in_flight: int | None = Field(default=None, ge=1)
+        #: The most updates a group may lag the weights served and be trained on; unset, any.
+        max_lag: int | None = Field(default=None, ge=0)
         #: The harness the reflector, `[models.reflector]`, rewrites the modules through.
         reflector_harness: Harness
-        #: Search before the first step's rollout.
-        search_first: bool = True
-        #: Search again before every this many steps: 5 searches before steps 6, 11, 16, ...;
-        #: 0 never after the first.
-        search_every: int = Field(ge=0)
-        #: Search after the last step's update, so the modules kept last fit the last weights.
-        search_last: bool = False
-        #: The most task evaluations each search may run, each `search_group_size` trials.
-        budget: int = Field(ge=1)
-        #: Trials per task when a search scores a candidate on it.
-        search_group_size: int = Field(ge=1)
-        #: How many tasks a reflection reads.
-        minibatch: int = Field(ge=1)
-        #: How many training tasks to hold out and score every kept candidate on, the same in
-        #: every search; unset, two thirds of them, as in the paper.
-        pareto: int | None = None
+        #: Steps between the starts of two rounds of reflection.
+        reflect_every: int = Field(ge=1)
+        #: The most failed trials a round's reflector reads, and of one task, each through
+        #: another harness.
+        reflect_attempts: int = Field(default=48, ge=1)
+        per_task: int = Field(default=2, ge=1)
+        #: The most characters each module may have, by its name; a longer rewrite is dropped.
+        limits: dict[str, int]
+        #: Training tasks a rewrite is checked on, which the reflector never reads.
+        held_out: int = Field(ge=1)
+        #: Trials of each held-out task through each harness, for each side of the check.
+        check_attempts: int = Field(default=2, ge=1)
+
+    class State(Trainer.State):
+        #: Rounds that wrote a rewrite, and how many of their rewrites were kept.
+        rewrites: int = 0
+        kept: int = 0
+        #: The rounds that wrote a rewrite, oldest first, which the reflector is shown: the step
+        #: each started at, whether its rewrite was kept, its held-out scores `new` and `old`, the
+        #: check's `trials` a side, and the `texts` of the modules it changed.
+        tried: list[dict[str, Any]] = Field(default_factory=list)
 
     def __init__(self, config: Config, directory: Path) -> None:
         super().__init__(config, directory)
-        if self.state.modules is None:
-            raise ValueError("GEPA searches the modules the agent carries: set `modules`")
+        carried = self.state.modules
+        if carried is None:
+            raise ValueError("the rounds rewrite the modules the agent carries: set `modules`")
+        unlimited = sorted(set(carried.texts) - set(self.recipe.limits))
+        if unlimited:
+            raise ValueError(
+                f"[recipe] limits: give each module its most characters: {', '.join(unlimited)} "
+                "has none"
+            )
         self.agent = self.models["agent"]
         self.agent.training = True
         self.reflector = self.models["reflector"]
+        #: The check's tasks, drawn as the first step starts.
+        self.held: list[Path] = []
+        #: The groups the workers finished, in the order they finished, until a step takes them.
+        self.finished: asyncio.Queue[Group] | None = None
+        #: Which harness the next group goes through.
+        self.turn = count()
+        #: The groups taken since the last round started.
+        self.window: list[Group] = []
+        #: The round under way, and what the last one to end found, for the next step's row.
+        self.round: asyncio.Task[None] | None = None
+        self.found: dict[str, Any] = {}
 
     async def step(self) -> None:
-        index = self.state.steps + 1  # the step under way, counted from 1
-        if self.searches_before(index):
-            await self.search(f"step-{index:04d}", prefix="search_", draws=index)
-        groups = await self.rollout(
-            self.draw(),
-            model=self.agent,
-            harness=self.recipe.harness,
-            attempts=self.recipe.group_size,
-            modules=self.state.modules,
+        index, last = self.state.steps + 1, self.recipe.steps
+        if self.finished is None:
+            # Before any rollout, so a run that cannot hold its tasks out stops first.
+            self.held = held_out(
+                self.lender.train, self.recipe.held_out, seed=self.config.data.seed
+            )
+            # At most a batch waits, so a worker holds back while one does: that bounds the lag.
+            self.finished = asyncio.Queue(maxsize=self.config.data.batch_size)
+            for _ in range(self.in_flight):
+                self.spawn(self.work(self.finished))
+        taken, batch, stale = await self.take(self.finished)
+        self.window.extend(taken)
+        lags = [self.agent.lag(group) for group in batch]
+        await self.score(batch)
+        self.metrics.update(
+            lag_mean=fmean(lags) if lags else 0.0, lag_max=max(lags, default=0), stale=stale
         )
-        await self.score(groups)
-        await self.update(self.agent, groups)
-        if self.recipe.search_last and index == self.recipe.steps:
-            await self.search(LAST, prefix=f"{LAST}_search_", draws=index + 1)
+        for harness in self.recipe.harnesses:
+            rewards = [r for group in taken if ran(group) == harness for r in group.rewards]
+            self.metrics[f"{harness.bare}_trials"] = len(rewards)
+            self.metrics[f"{harness.bare}_reward_mean"] = fmean(rewards) if rewards else None
+        # Every group taken goes to update, which trains the scored ones: the step's row counts
+        # the groups dropped for equal rewards or lag too.
+        await self.update(
+            self.agent,
+            taken,
+            substeps=self.recipe.substeps,
+            loss="ppo",
+            loss_config={
+                "clip_low_threshold": 1 - self.recipe.clip_low,
+                "clip_high_threshold": 1 + self.recipe.clip_high,
+            },
+        )
+        if index < last and index % self.recipe.reflect_every == 0:
+            if self.round is not None and not self.round.done():
+                logger.warning("step %d: the last round of reflection is still under way", index)
+            else:
+                window, self.window = self.window, []
+                self.round = self.spawn(self.reflect_round(index, window))
+        if index == last and self.round is not None and not self.round.done():
+            await self.round
+        self.metrics.update(self.found)
+        self.found = {}
+        self.metrics.update(
+            rewrites=self.state.rewrites,
+            kept=self.state.kept,
+            reflecting=int(self.round is not None and not self.round.done()),
+        )
 
-    def searches_before(self, index: int) -> bool:
-        """Whether a search runs before step `index`'s rollout, counted from 1."""
-        if index == 1:
-            return self.recipe.search_first
-        every = self.recipe.search_every
-        return every > 0 and (index - 1) % every == 0
+    @property
+    def in_flight(self) -> int:
+        """Groups rolling out at once: `in_flight`, else half again the groups the sandboxes
+        hold."""
+        held = self.config.rollout.alive // self.recipe.group_size
+        return self.recipe.in_flight or max(1, held * 3 // 2)
+
+    async def work(self, finished: asyncio.Queue[Group]) -> None:
+        """Roll the next task out `group_size` times through the next harness, as a job of its
+        own, and hand its group over once its last trial ends; again."""
+        harnesses = self.recipe.harnesses
+        while True:
+            (group,) = await self.rollout(
+                self.draw(1),
+                model=self.agent,
+                harness=harnesses[next(self.turn) % len(harnesses)],
+                attempts=self.recipe.group_size,
+                modules=self.state.modules,
+            )
+            await finished.put(group)
+
+    async def take(self, finished: asyncio.Queue[Group]) -> tuple[list[Group], list[Group], int]:
+        """Take finished groups, in the order they finished, until `[data] batch_size` of them
+        have rewards that differ, or a pass over the tasks' worth has been taken. Return every
+        group taken, the ones to train on, and how many lagged more than `max_lag`, whose tasks
+        go out again."""
+        taken: list[Group] = []
+        batch: list[Group] = []
+        stale = 0
+        while len(batch) < self.config.data.batch_size and len(taken) < len(self.lender.train):
+            group = await finished.get()
+            taken.append(group)
+            if self.recipe.max_lag is not None and self.agent.lag(group) > self.recipe.max_lag:
+                self.lender.back(group.task)
+                stale += 1
+            elif group.reward_variance > 0:
+                batch.append(group)
+        return taken, batch, stale
 
     async def score(self, groups: Sequence[Group]) -> None:
         """Give each trial its reward minus its group's mean, skipping groups of equal rewards."""
@@ -134,192 +214,176 @@ class GRPOGEPATrainer(Trainer):
             for trial, advantage in zip(group.graded, group.centered_rewards, strict=True):
                 trial.set_advantage(advantage)
 
-    async def search(self, when: str, *, prefix: str, draws: int) -> Found:
-        """Search the modules from the ones the run carries, on the weights served now, its
-        minibatches drawn with `[data] seed` plus `draws`; carry and keep the best it found as
-        `modules/<when>/`, and put what it came to in the step's row, each key after `prefix`."""
-        start = self.state.modules
-        assert start is not None
-        home = self.directory / SEARCHES / when
-        found = await searched(self, start, home, seed=self.config.data.seed + draws)
-        self.state.modules = found.modules
-        self.keep(found.modules, when)
-        self.metrics.update(
-            {
-                f"{prefix}{key}": value
-                for key, value in (
-                    ("candidates", found.candidates),
-                    ("seed_score", found.seed_score),
-                    ("best_score", found.best_score),
-                    ("changed", found.changed),
-                    ("task_evaluations", found.task_evaluations),
-                    ("reflections", found.reflections),
-                )
-            }
-        )
-        return found
-
-    async def evaluate(self, tasks: list[Path]) -> list[Group]:
-        return await self.rollout(
-            tasks,
-            model=self.agent,
-            harness=self.recipe.harness,
-            attempts=self.recipe.test_group_size or self.recipe.group_size,
-            modules=self.state.modules,
-        )
-
-
-async def searched(trainer: GRPOGEPATrainer, start: Modules, home: Path, *, seed: int) -> Found:
-    """Run one GEPA search from the modules `start`, keeping its state and reflection tasks in
-    `home`, its minibatches drawn with `seed`; return what it found."""
-    loop = asyncio.get_running_loop()
-
-    # GEPA calls its adapter synchronously, from the thread it runs in, while the rollouts run
-    # on the run's own event loop.
-    def wait(work: Coroutine[Any, Any, Any]) -> Any:
-        return asyncio.run_coroutine_threadsafe(work, loop).result()
-
-    # The same split in every search, so the tasks a search holds out stay held out.
-    feedback, pareto = split(
-        trainer.lender.train, trainer.recipe.pareto, seed=trainer.config.data.seed
-    )
-    adapter = Rollouts(trainer, start, home, wait)
-    result = await asyncio.to_thread(
-        gepa.optimize,
-        seed_candidate=start.texts,
-        trainset=feedback,
-        valset=pareto,
-        adapter=adapter,
-        reflection_minibatch_size=trainer.recipe.minibatch,
-        max_metric_calls=trainer.recipe.budget,
-        run_dir=str(home),
-        logger=Logged(),
-        seed=seed,
-    )
-    scores = result.val_aggregate_scores
-    return Found(
-        modules=start.with_texts(result.best_candidate),  # type: ignore[arg-type]
-        candidates=len(result.candidates),
-        seed_score=scores[0],  # GEPA's first candidate is the one it was seeded with
-        best_score=scores[result.best_idx],
-        task_evaluations=result.total_metric_calls,
-        reflections=adapter.proposed,
-    )
-
-
-class Rollouts:
-    """GEPA's adapter, as `gepa`'s. A candidate's score on some tasks is a job of the agent's
-    trials carrying its modules, on the weights served now; a proposal is a job of the
-    reflector's, at a task per module to rewrite, which holds each trial's task, transcript,
-    reward and test output."""
-
-    def __init__(self, trainer: GRPOGEPATrainer, seed: Modules, home: Path, wait: Wait) -> None:
-        self.trainer, self.seed, self.home, self.wait = trainer, seed, home, wait
-        #: Proposals made so far, each a folder of reflection tasks.
-        self.proposed = 0
-
-    def evaluate(
-        self, batch: list[Path], candidate: dict[str, str], capture_traces: bool = False
-    ) -> EvaluationBatch:
-        # GEPA pads a minibatch with tasks it already holds: each is rolled out once, and
-        # scored wherever it is.
-        tasks = list(dict.fromkeys(batch))
+    async def reflect_round(self, index: int, window: list[Group]) -> None:
+        """Rewrite the modules from the window's failed trials, check the rewrite on the
+        held-out tasks, and keep it if it does better. A round that fails is logged, and the run
+        goes on with the modules it has."""
         try:
-            modules = self.seed.with_texts(candidate)
-        except Inadmissible as refused:
-            # Not rolled out: it would fail every trial. Scoring nothing, it is never kept.
-            logging.getLogger("gepa").warning("a proposal scores 0: %s", refused)
-            groups = [Group(task, []) for task in tasks]
-        else:
-            trainer = self.trainer
-            groups = self.wait(
-                trainer.rollout(
-                    tasks,
-                    model=trainer.agent,
-                    harness=trainer.recipe.harness,
-                    attempts=trainer.recipe.search_group_size,
-                    modules=modules,
-                    purpose="search",
-                )
-            )
-        found = {group.task: group for group in groups}
-        each = [found[task] for task in batch]
-        return EvaluationBatch(
-            outputs=[group.rewards for group in each],
-            scores=[fmean(group.rewards) if group.rewards else 0.0 for group in each],
-            trajectories=each if capture_traces else None,
-        )
+            await self.reflect_and_check(index, window)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("step %d: the round of reflection failed; the modules stay", index)
+            self.found = {"reflection_failed": 1}
 
-    def make_reflective_dataset(
-        self,
-        candidate: dict[str, str],
-        eval_batch: EvaluationBatch,
-        components_to_update: list[str],
-    ) -> Mapping[str, Sequence[Mapping[str, Any]]]:
-        records = [
-            {
-                "task": trial.instruction,
-                "reward": trial.reward or 0.0,
-                "transcript": trial.transcript,
-                "tests": trial.test_output,
-            }
-            for group in eval_batch.trajectories or []
+    async def reflect_and_check(self, index: int, window: list[Group]) -> None:
+        carried = self.state.modules
+        assert carried is not None
+        held = set(self.held)
+        # The newest failures first, off the held-out tasks.
+        failed = [
+            failure(trial)
+            for group in reversed(window)
+            if group.task not in held
             for trial in group.graded
+            if not trial.reward
         ]
-        return {name: records for name in components_to_update}
-
-    def propose_new_texts(
-        self,
-        candidate: dict[str, str],
-        reflective_dataset: Mapping[str, Sequence[Mapping[str, Any]]],
-        components_to_update: list[str],
-    ) -> dict[str, str]:
-        """Roll the reflector out at a task per module to rewrite, all at once, and return
-        what it wrote; a module it left unwritten keeps its text."""
-        self.proposed += 1
-        home = self.home / REFLECTIONS / f"{self.proposed:04d}"
-        tasks = {
-            reflection(home / f"{at:02d}", name, candidate[name], reflective_dataset[name]): name
-            for at, name in enumerate(components_to_update)
+        if not failed:
+            logger.info("step %d: no failed trial to reflect on", index)
+            return
+        attempts = picked(failed, self.recipe.reflect_attempts, self.recipe.per_task)
+        rewrite = await self.reflect(index, carried, attempts)
+        record: dict[str, Any] = {
+            "started": index,
+            "failed": len(failed),
+            "read": len(attempts),
+            "read_tasks": len({one["task"] for one in attempts}),
+            "chars": {name: len(text) for name, text in rewrite.texts.items()},
         }
-        groups = self.wait(
-            self.trainer.rollout(
-                list(tasks),
-                model=self.trainer.reflector,
-                harness=self.trainer.recipe.reflector_harness,
-                attempts=1,
-                modules=None,
-                purpose="reflection",
+        if rewrite.digest == carried.digest:
+            self.recorded({**record, "rewrote": False})
+            return
+        self.state.rewrites += 1
+        old, new = await asyncio.gather(self.measure(carried), self.measure(rewrite))
+        kept = new > old
+        self.state.tried.append(
+            {
+                "step": index,
+                "kept": kept,
+                "old": old,
+                "new": new,
+                "trials": len(self.held) * len(self.recipe.harnesses) * self.recipe.check_attempts,
+                "texts": {
+                    name: text
+                    for name, text in rewrite.texts.items()
+                    if text != carried.texts.get(name)
+                },
+            }
+        )
+        if kept:
+            self.state.kept += 1
+            self.state.modules = rewrite
+            self.keep(rewrite, f"kept-{self.state.kept:03d}")
+        self.recorded({**record, "rewrote": True, "old": old, "new": new, "kept": kept})
+        self.found = {"check_old": old, "check_new": new, "check_kept": int(kept)}
+        logger.info(
+            "step %d: rewrite %d %s (%.3f against %.3f on the held-out tasks)",
+            index,
+            self.state.rewrites,
+            "kept" if kept else "dropped",
+            new,
+            old,
+        )
+
+    async def measure(self, modules: Modules) -> float:
+        """Mean reward of the held-out tasks rolled out `check_attempts` times through each
+        harness carrying `modules`, on the weights served as each call starts; not trained on."""
+        found = await asyncio.gather(
+            *(
+                self.rollout(
+                    self.held,
+                    model=self.agent,
+                    harness=harness,
+                    attempts=self.recipe.check_attempts,
+                    modules=modules,
+                    purpose="check",
+                )
+                for harness in self.recipe.harnesses
             )
         )
-        texts = {name: candidate[name] for name in components_to_update}
+        rewards = [reward for groups in found for group in groups for reward in group.rewards]
+        return fmean(rewards) if rewards else 0.0
+
+    async def reflect(self, index: int, carried: Modules, attempts: list[Any]) -> Modules:
+        """Roll the reflector out at a task per module, each holding `attempts`, and return the
+        modules as it rewrote them; a module it left unwritten, wrote over its limit, or wrote in
+        a form the harness could not carry, keeps its text."""
+        home = self.directory / REFLECTIONS / f"{index:04d}"
+        tasks = {
+            reflection(
+                home / name,
+                name,
+                text,
+                attempts,
+                self.recipe.limits[name],
+                tried=[
+                    {**one, "text": one["texts"][name]}
+                    for one in self.state.tried
+                    if name in one["texts"]
+                ],
+            ): name
+            for name, text in carried.texts.items()
+        }
+        groups = await self.rollout(
+            list(tasks),
+            model=self.reflector,
+            harness=self.recipe.reflector_harness,
+            attempts=1,
+            modules=None,
+            purpose="reflection",
+        )
         for group in groups:
             name = tasks[group.task]
-            found = next((t for one in group.trials if (t := rewritten(one)) is not None), None)
-            if found is None:
-                logging.getLogger("gepa").warning(
-                    "the reflector wrote no %s: it keeps its text", name
+            text = next((t for one in group.trials if (t := rewritten(one)) is not None), None)
+            if text is None:
+                continue
+            if len(text) > self.recipe.limits[name]:
+                logger.warning("the reflector's %s is over its limit: it keeps its text", name)
+                continue
+            try:
+                carried = carried.with_texts({name: text})
+            except Inadmissible as refused:
+                logger.warning("the reflector's %s is not kept: %s", name, refused)
+        return carried
+
+    def recorded(self, record: dict[str, Any]) -> None:
+        """Write a round's line, with the step under way as it ended."""
+        line = {**record, "at": self.state.steps + 1}
+        with (self.directory / ROUNDS).open("a", encoding="utf-8") as out:
+            out.write(json.dumps(line) + "\n")
+
+    async def evaluate(self, tasks: list[Path]) -> list[Group]:
+        """Roll the test tasks out through every harness at once, and add each harness's mean
+        reward to the row."""
+        attempts = self.recipe.test_group_size or self.recipe.group_size
+        found = await asyncio.gather(
+            *(
+                self.rollout(
+                    tasks,
+                    model=self.agent,
+                    harness=harness,
+                    attempts=attempts,
+                    modules=self.state.modules,
                 )
-            else:
-                texts[name] = found
-        return texts
-
-
-class Logged:
-    """GEPA's logger: its lines go to Python's logging rather than over the progress bars."""
-
-    def log(self, message: str) -> None:
-        logging.getLogger("gepa").info(message)
-
-
-def split(tasks: Sequence[Path], pareto: int | None, *, seed: int) -> tuple[list[Path], list[Path]]:
-    """Split the training tasks into those GEPA reflects on and those it scores every kept
-    candidate on: `pareto` of them, two thirds by default, drawn with `seed`."""
-    listed = sorted(tasks)
-    count = len(listed) * 2 // 3 if pareto is None else pareto
-    if not 0 < count < len(listed):
-        raise ValueError(
-            f"[recipe] pareto: hold out between 1 and {len(listed) - 1} of {len(listed)} tasks"
+                for harness in self.recipe.harnesses
+            )
         )
-    held = set(random.Random(seed).sample(listed, count))
-    return [one for one in listed if one not in held], [one for one in listed if one in held]
+        for harness, groups in zip(self.recipe.harnesses, found, strict=True):
+            rewards = [reward for group in groups for reward in group.rewards]
+            self.metrics[f"eval_{harness.bare}_reward_mean"] = fmean(rewards) if rewards else None
+            self.metrics[f"eval_{harness.bare}_graded"] = len(rewards)
+        return [group for groups in found for group in groups]
+
+
+def ran(group: Group) -> Harness | None:
+    """Return the harness a group's trials ran through, or None for a group with no trial."""
+    return group.trials[0].harness if group.trials else None
+
+
+def held_out(tasks: Sequence[Path], size: int, *, seed: int) -> list[Path]:
+    """Return `size` of the training `tasks`, drawn with `seed`: the same in a run and the runs
+    that go on from it."""
+    listed = sorted(tasks)
+    if not size < len(listed):
+        raise ValueError(f"[recipe] held_out: hold out fewer than the {len(listed)} tasks")
+    return random.Random(seed).sample(listed, size)
