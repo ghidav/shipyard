@@ -85,6 +85,14 @@ def test_each_harness_dials_the_proxy_on_its_own_wire() -> None:
     assert (unknown.model, unknown.kwargs) == (f"openai/{MODEL}", {}), "the generic profile"
 
 
+def test_opencode_is_told_to_keep_no_undo_snapshots() -> None:
+    """Under the key opencode reads from 1.18.30 on. Its older `snapshot` is left unset: where
+    both are set opencode takes the older one."""
+    dialled = Harness(name="opencode@1.19.6").dial(WHERE, MODEL, fill_context=False)
+    config = dialled.kwargs["opencode_config"]
+    assert config["snapshots"] is False and "snapshot" not in config
+
+
 def test_a_harness_whose_calls_leave_from_here_dials_this_machines_address() -> None:
     terminus = Harness(name="terminus-2")
     assert terminus.runs_without_network and not Harness(name="pi").runs_without_network
