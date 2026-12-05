@@ -128,7 +128,8 @@ async def test_run_trial_attaches_every_hook_and_logs_each_run(
     config = _config(tmp_path, _task(tmp_path, SETUP_AND_TEARDOWN))
     with caplog.at_level(logging.INFO, logger="shipyard.jobs.hooks"):
         assert await _run_trial(config) == "ran"
-    assert attached == [TrialEvent.ENVIRONMENT_START, TrialEvent.END]
+    # The task's own hooks come first; shipyard's gate and leftovers hooks follow.
+    assert attached[:2] == [TrialEvent.ENVIRONMENT_START, TrialEvent.END]
     assert config.verifier.env["SEEN"] == "environment_start"
     said = [record.getMessage() for record in caplog.records]
     assert any(f"hook environment_start of {config.trial_name} done in" in one for one in said)

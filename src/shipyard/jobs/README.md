@@ -22,6 +22,7 @@ flowchart LR
 | `runner.py` | The half of a file harness that runs in the sandbox: the `model` a harness calls, the record of its calls, and its time limit. Its docstring is what a harness file is written against. Python 3.8 and the standard library alone |
 | `secrets.py` | `Pool`, `scrub`: a credential per concurrent trial, scrubbed from its files after |
 | `hooks.py` | `hooks_of`: a task's hooks, read once from its `hooks.py` and checked, which `_run_trial` attaches to every Harbor trial of the task, each run logged |
+| `leftovers.py` | `Leftovers`: the hooks `_run_trial` attaches to every trial, which list the sandbox's processes as its agent starts and stop what the agent left running once it ends (a timed-out agent included), before its tests run; servers, and what was running before the agent, are kept; each trial's `leftovers.json` says what was stopped |
 | `modules.py` | `Modules`, `deliver`, `carried`: the prompt and skills a trial carries |
 | `progress.py` | `Bars`: progress bars, off outside a terminal or with `SHIPYARD_QUIET=1` |
 | `together.py` | `TogetherEnvironment`: Harbor's environment for `[rollout] sandbox = "together"`, a VM booted from a snapshot of the task's image, built once for each environment's content; `Agent`, the sandbox's own API, called with retries only where a repeat cannot run a command twice |

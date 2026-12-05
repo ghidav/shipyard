@@ -27,6 +27,7 @@ from shipyard.groups import Group, Pinned, Trial, grouped
 from shipyard.jobs.admit import judge
 from shipyard.jobs.harnesses import Harness, unrunnable
 from shipyard.jobs.hooks import hooks_of
+from shipyard.jobs.leftovers import Leftovers
 from shipyard.jobs.modules import Modules, deliver
 from shipyard.jobs.progress import Bars
 from shipyard.jobs.secrets import Secrets, scrub
@@ -406,9 +407,9 @@ def preflight(config: TrialConfig, endpoint: Endpoint, harness: Harness, job: st
 
 
 async def _run_trial(config: TrialConfig) -> Any:
-    """Create and run a Harbor trial, with its task's hooks, and its gate: its agent waits for
-    its turn to sample once its sandbox and harness are ready, and gives it back before its
-    tests run."""
+    """Create and run a Harbor trial, with its task's hooks; its gate: its agent waits for its
+    turn to sample once its sandbox and harness are ready, and gives it back before its tests
+    run; and its leftovers: what its agent left running is stopped before its tests run."""
     from harbor.trial.hooks import TrialEvent
     from harbor.trial.trial import Trial as HarborTrial
 
@@ -416,10 +417,17 @@ async def _run_trial(config: TrialConfig) -> Any:
     trial = await HarborTrial.create(config)
     for event, hook in hooks_of(Path(str(config.task.path))).items():
         trial.add_hook(event, hook)
+    left = Leftovers(
+        lambda: trial.agent_environment,
+        Path(config.trials_dir) / config.trial_name,
+        config.trial_name,
+    )
+    trial.add_hook(TrialEvent.AGENT_START, left.start)
     gate = GATE.get()
     if gate is not None:
         trial.add_hook(TrialEvent.AGENT_START, gate.start)
         trial.add_hook(TrialEvent.AGENT_END, gate.end)
+    trial.add_hook(TrialEvent.AGENT_END, left.end)
     return await trial.run()
 
 
