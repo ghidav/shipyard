@@ -163,8 +163,10 @@ class Logs:
         }
         files.append(self.directory / files.JOBS, row)
         for trial in (one for one in trials if one.records.recorded):
+            reusable = trial.records.reusable
             for item in trial.records:
-                files.append(self.directory / files.REQUESTS, request(job.name, trial, item))
+                call = request(job.name, trial, item, reusable.get(item.seq, 0))
+                files.append(self.directory / files.REQUESTS, call)
         about = {"step": job.step, "role": job.role, "job": job.name}
         for billed, models in tokens.items():
             for name, counts in models.items():
@@ -358,14 +360,16 @@ def answering(trials: Sequence[Trial], endpoint: Any) -> list[str]:
     return sorted(found, key=lambda weights: order.get(weights, len(order)))
 
 
-def request(job: str, trial: Trial, item: Record) -> dict[str, Any]:
-    """Return the `requests.jsonl` row of one model call the proxy served the trial."""
+def request(job: str, trial: Trial, item: Record, reusable: int) -> dict[str, Any]:
+    """Return the `requests.jsonl` row of one model call the proxy served the trial, with
+    `reusable`, the prompt tokens a prefix cache could have read for it (`Records.reusable`)."""
     return {
         "job": job,
         "trial": trial.name,
         "call": item.seq,
         "prompt_tokens": len(item.prompt_token_ids),
         "cached_tokens": cached(item),
+        "reusable_tokens": reusable,
         "completion_tokens": len(item.completion_token_ids),
         "stop_reason": item.stop_reason,
         "sample_ms": round(float(item.sample_ms), 1),
