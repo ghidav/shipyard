@@ -100,13 +100,17 @@ class Costs:
 def billed_tokens(
     trials: Sequence[Trial], provider: str, model: str
 ) -> tuple[Tokens, dict[str, int]]:
-    """Count a served job's tokens from its records, and its refusals and bridged prompts."""
+    """Count a served job's tokens from its records, and its refusals, bridged prompts and the
+    prompt tokens a prefix cache could have read."""
     costs = Costs()
     for one in trials:
         costs.add(provider, model, **one.records.billed)
     noted = {
         "turned_away": sum(one.records.turned_away for one in trials),
         "bridged": sum(one.records.bridged for one in trials),
+        # Prompt tokens a prefix cache could have read: an estimate, and a lower bound, beside
+        # `cache`, which only counts what the backend reported; a self-hosted one reports none.
+        "reusable_tokens": sum(sum(one.records.reusable.values()) for one in trials),
     }
     return costs.tokens, noted
 
