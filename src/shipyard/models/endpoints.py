@@ -262,6 +262,26 @@ class LaneEndpoint:
         self.proxy.alive()
         await self.proxy.client().serve(self.name, path, version)
 
+    async def first_sample(self) -> None:
+        """Have the lane take its first sample: one token on the weights it serves, as a trial's
+        first call would ask for. `RuntimeError` for a sampler that failed or did not answer; a
+        proxy older than first samples takes none, and the run goes on as it did before them."""
+        self.proxy.alive()
+        try:
+            sampled = await self.proxy.client().first_sample(self.name)
+        except Exception:
+            self.proxy.alive()  # a first sample that failed because the proxy died says so
+            raise
+        if sampled is None:
+            logger.info("lane %s took no first sample: its proxy is older than them", self.name)
+            return
+        logger.info(
+            "lane %s answered its first sample on %s in %.1f s",
+            self.name,
+            sampled.weights or self.model,
+            sampled.seconds,
+        )
+
     async def open(self, trial: Trial) -> Connection:
         """Open `trial` on the proxy, rendered with its renderer, its every call taking the
         weights the model published last as it starts, or its pinned ones, and its tool calls

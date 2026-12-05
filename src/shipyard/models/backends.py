@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Mapping
+import logging
+import time
+from collections.abc import Awaitable, Callable, Mapping
 from collections.abc import Sequence as Values
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
@@ -19,10 +21,13 @@ from shipyard.models.clients import CLIENTS, Client, client_for, forgo, place
 from shipyard.models.clients.tinker import Custom, CustomLoss, datum
 from shipyard.models.endpoints import LaneEndpoint, ProviderEndpoint, ProxyEndpoint
 from shipyard.run.costs import Spend
+from shipyard.run.logs import duration
 
 if TYPE_CHECKING:
     from shipyard.config import Config, ModelTable
     from shipyard.model import Model
+
+logger = logging.getLogger(__name__)
 
 SECONDS_PER_HOUR = 3600
 
@@ -204,6 +209,11 @@ class Session:
         await self.endpoint.serve(path, getattr(self.client, "version", None))
         return path
 
+    async def first_sample(self) -> None:
+        """Have its lane take its first sample, on the weights it serves: a sampler that cannot
+        answer stops the run before any trial opens."""
+        await self.endpoint.first_sample()
+
     async def save(self, tag: str, *, keep: bool) -> Saved:
         """Save the model's training state as `tag`, for `[checkpoints] ttl_hours` if its client
         lets what it saves expire; with `keep`, its weights for sampling too, and both for good."""
@@ -224,6 +234,32 @@ class Session:
 
 #: What a model runs on, once the run binds it.
 Backend = Session | API
+
+#: Seconds between the lines a long step of opening the run logs, so a run that waits for a
+#: sampler to load its engines does not look stuck.
+HEARTBEAT_SECONDS = 30.0
+
+
+async def waited[T](what: str, work: Awaitable[T]) -> T:
+    """Await `work`, saying every `HEARTBEAT_SECONDS` that the run still waits for `what`, and
+    how long it took once it is done, if it took that long. `work` is awaited here, not in a
+    task of its own, so a failure or a cancellation reaches it as it would without the lines."""
+    began = time.monotonic()
+
+    async def beat() -> None:
+        while True:
+            await asyncio.sleep(HEARTBEAT_SECONDS)
+            logger.info("waiting for %s: %s", what, duration(time.monotonic() - began))
+
+    beating = asyncio.create_task(beat())
+    try:
+        result = await work
+    finally:
+        beating.cancel()
+    took = time.monotonic() - began
+    if took >= HEARTBEAT_SECONDS:
+        logger.info("%s: done after %s", what, duration(took))
+    return result
 
 
 def ended(failed: BaseException | None) -> tuple[str, str | None]:
@@ -252,17 +288,22 @@ class Connected:
         """Open the models the recipe does not train first, so a model the run cannot open
         refuses the run before a trained one's GPUs start; then the trained ones; then the
         proxy, which needs every lane's base model and session; then serve each model's
-        starting weights. A failure closes what opened, the proxy first."""
+        starting weights, and have each lane take its first sample on them, so a sampler that
+        cannot answer stops the run before any trial opens. A step that takes long says so every
+        `HEARTBEAT_SECONDS`. A failure closes what opened, the proxy first."""
         ordered = sorted(self.sessions, key=lambda one: one.trains)
         place(one.client for one in self.sessions)  # alone, unless `share` placed it already
         try:
             async with AsyncExitStack() as stack:
                 for one in ordered:
-                    await stack.enter_async_context(one)
+                    lane = one.endpoint.name
+                    await waited(f"{lane}'s model to open", stack.enter_async_context(one))
                 if self.proxy is not None:
-                    await stack.enter_async_context(self.proxy)
+                    await waited("the proxy to answer", stack.enter_async_context(self.proxy))
                 for one in ordered:
-                    await one.serve("start")
+                    await waited(f"{one.endpoint.name}'s starting weights", one.serve("start"))
+                for one in ordered:
+                    await waited(f"{one.endpoint.name}'s first sample", one.first_sample())
                 self._open = stack.pop_all()
         except BaseException:
             await self.forgo()
