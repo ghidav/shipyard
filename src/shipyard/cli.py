@@ -5,6 +5,7 @@ import logging
 import shlex
 import shutil
 import signal
+import sys
 import warnings
 from collections.abc import Coroutine, Mapping, Sequence
 from contextvars import ContextVar
@@ -68,7 +69,21 @@ class Named(logging.Formatter):
 
 #: What the Tinker SDK warns of on every run: calls it means to retire, which are shipyard's to
 #: move off, not the user's to read.
-RETIRED = r"DEPRECATED: ServiceClient\."
+RETIRED = r"DEPRECATED: (ServiceClient|TrainingClient|SamplingClient)\."
+
+
+class Above(logging.StreamHandler):
+    """The console: each line goes to stderr as it is when the line is logged, so that while the
+    progress bars draw, which take stderr over, it prints above them rather than after them."""
+
+    @property
+    def stream(self) -> Any:
+        return sys.stderr
+
+    @stream.setter
+    def stream(self, _: Any) -> None:
+        pass
+
 
 app = typer.Typer(
     help="Train with a recipe: a run.toml, and a trainer.py whose step it writes.",
@@ -110,7 +125,7 @@ def main(
     warnings.filterwarnings("ignore", message=RETIRED, category=FutureWarning)
     # Harbor sets its own logger to DEBUG for each trial's log file, and a record reaches the
     # root's handlers whatever the root's level, so the console filters by its own.
-    console = logging.StreamHandler()
+    console = Above()
     console.setLevel(logging.INFO)
     console.setFormatter(Named("%(message)s"))
     logging.basicConfig(level=logging.INFO, handlers=[console])
