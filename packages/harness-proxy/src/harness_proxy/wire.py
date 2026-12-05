@@ -17,7 +17,8 @@ from harness_proxy.rules import Rule
 CONTROL_TOKEN_ENV = "HARNESS_PROXY_CONTROL_TOKEN"
 #: Where the run opens a trial, and closes it at `<TRIALS_PATH>/<trial>/close`.
 TRIALS_PATH = "/trials"
-#: Where the run publishes a lane's new weights, at `<LANES_PATH>/<lane>/serve`.
+#: Where the run publishes a lane's new weights, at `<LANES_PATH>/<lane>/serve`, and has it
+#: take its first sample, at `<LANES_PATH>/<lane>/sample`.
 LANES_PATH = "/lanes"
 #: The only route that needs no token. A run probes it before a sandbox dials the proxy.
 HEALTH_PATH = "/healthz"
@@ -513,6 +514,33 @@ class Published:
 def serving_path(lane: str) -> str:
     """The path the run publishes a lane's new weights at, the lane percent-encoded."""
     return f"{LANES_PATH}/{quote(lane, safe='')}/serve"
+
+
+def sampling_path(lane: str) -> str:
+    """The path the run has a lane take its first sample at, the lane percent-encoded."""
+    return f"{LANES_PATH}/{quote(lane, safe='')}/sample"
+
+
+@dataclass(frozen=True)
+class Sampled:
+    """A lane's first sample, as `sampling_path` answers it: one token on the weights the lane
+    serves, which the run asks for before its first trial opens."""
+
+    #: The weights that answered it; None for the lane's base model.
+    weights: str | None
+    #: Seconds the sampler took to answer, with whatever it loaded first.
+    seconds: float
+
+    @property
+    def body(self) -> dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def of(cls, answer: Mapping[str, Any]) -> Sampled:
+        """Read a first sample back from what the route answered."""
+        weights, seconds = answer.get("weights"), answer.get("seconds")
+        took = float(seconds) if isinstance(seconds, int | float) else 0.0
+        return cls(weights if isinstance(weights, str) and weights else None, took)
 
 
 # --------------------------------------------------------------------------- health

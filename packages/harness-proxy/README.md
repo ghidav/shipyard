@@ -28,6 +28,7 @@ It serves the model in one lane, named `agent` unless `--lane` names another, pr
 |---|---|---|
 | `POST /trials` | control | `{"trial": "<name>", "lane": ..., "renderer": ..., "weights": "tinker://..." \| null, "follow": false, "rules": [...]}` opens a trial and answers `{"token": ...}`; each but `trial` may be left out: the only lane, its first renderer, its base model, no rules. With `"follow": true`, each call takes the weights the lane published last as it starts, instead of `weights`. The same opening asked again answers the same token |
 | `POST /lanes/<lane>/serve` | control | `{"weights": "tinker://..." \| null, "version": ...}` publishes the lane's new weights: each call of a trial that follows the lane takes them from then on. `version`, for a backend that serves only the weights published last, is the one it gave them |
+| `POST /lanes/<lane>/sample` | control | has the lane take its first sample, one token on the weights it serves, and answers `{"lane", "weights", "seconds"}`: what the run asks before its first trial opens, so a sampler that cannot answer stops the run. 502 for a sampler that failed, its error in the body as `{"error": ...}`. A proxy older than the route answers 404, and the run goes on without one |
 | `POST /v1/chat/completions`, `/v1/messages` | the trial's | the model of the trial's lane, at its weights or the ones the lane published last, rendered with its renderer, recorded under the weights that answered it |
 | `POST /trials/<trial>/close` | control | closes the trial and answers its records, each prompt as a delta of the record it extends, and its call log; a close asked again within 30 minutes answers the same |
 | `GET /healthz` | none | each lane: its `model`, the per-trial `budget`, and its `renderers` |
@@ -53,6 +54,7 @@ settings = {"lanes": [{"name": "agent", "model": "Qwen/Qwen3-8B"}]}
 proxy = await Proxy.local(settings, host="host.docker.internal")  # or .tunnelled, or .remote
 lanes = await proxy.ready()  # each lane's Served, as /healthz reports it
 await proxy.serve("agent", "tinker://.../sampler_weights/000010")
+await proxy.first_sample("agent")  # one token on those weights, however long the sampler loads
 # or weights="tinker://...", and rules=[harness_proxy.rules.Rule(...)] to check its tool calls
 token = await proxy.open("trial-0", lane="agent", follow=True)
 # the harness dials proxy.address (proxy.local_address from this machine) with `token`

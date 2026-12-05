@@ -227,6 +227,10 @@ _Avoid_: endpoint, gateway
 **Lane**:
 One model the proxy serves, named after its role, with its own renderers and sampling; each call takes the weights the model published last when the call starts, and an evaluation's call the weights it measures.
 
+**First sample**:
+One token a lane samples on the weights it serves before the run's first trial opens, however long its sampler takes to load; a sampler that fails it stops the run there, not each of its trials.
+_Avoid_: warm-up, pre-flight, probe (the proxy's health check)
+
 **Open**:
 Said of a trial the run has opened on the proxy, on the lane and renderer its calls are answered with until the run closes it.
 _Avoid_: registered, active, started

@@ -17,7 +17,7 @@ import httpx
 from harbor.models.trial.config import TrialConfig
 
 from harness_proxy.client import Closed
-from harness_proxy.wire import Record, Served
+from harness_proxy.wire import Record, Sampled, Served
 from proxies import made
 
 FIXTURES = Path(__file__).parent / "tasks"
@@ -234,6 +234,11 @@ class FakeProxy:
     lanes: dict[str, Served] = field(default_factory=dict)
     #: Times the run stopped it.
     stopped: int = 0
+    #: The lanes asked for their first sample, in order; the ones whose sampler fails it; and
+    #: whether the proxy is older than first samples, so it takes none.
+    sampled: list[str] = field(default_factory=list)
+    sampler_down: set[str] = field(default_factory=set)
+    older: bool = False
     #: Number of times `/healthz` was probed.
     probed: int = 0
     #: Reason the proxy exited, or None while it is alive.
@@ -308,6 +313,15 @@ class FakeProxy:
 
     async def serve(self, lane: str, weights: str | None, version: int | None = None) -> None:
         self.published.append((lane, weights, version))
+
+    async def first_sample(self, lane: str) -> Sampled | None:
+        """Take `lane`'s first sample, as the run has it taken before any trial opens; a lane
+        named in `sampler_down` raises as a sampler that failed it does, and an `older` proxy
+        takes none."""
+        self.sampled.append(lane)
+        if lane in self.sampler_down:
+            raise RuntimeError(f"the proxy refused lane {lane}'s first sample: 502")
+        return None if self.older else Sampled(self.served(lane), 0.1)
 
     def served(self, lane: str | None) -> str | None:
         """The weights `lane` published last; None for its base model."""
