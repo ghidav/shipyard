@@ -230,4 +230,4 @@ jq . runs/grpo__99meW8H/checkpoints.jsonl
 
 The trained model stays on Tinker. `sampler_weights` is the path Tinker samples it from. `training_state` is the path to train on from: a new run starts there when `[models.agent] from_checkpoint` names it, for example `--models.agent.from_checkpoint tinker://1c3badc6-2b85-5c3e-aef8-95f3d7efedd8:train:0/weights/final`.
 
-To train for longer, raise `steps` in `recipes/grpo/run.toml`. The [recipes](https://github.com/ghidav/shipyard/tree/main/recipes) folder has the other algorithms, and each recipe's README says what it needs.
+To train for longer, raise `steps` in `recipes/grpo/run.toml`. [Recipes](recipes.md) says which of the other recipes to pick, and [How it works](how-it-works.md) what happened in the step above.
