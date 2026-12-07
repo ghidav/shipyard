@@ -1,0 +1,8 @@
+# The docs site's tools, pinned: Zensical is before 1.0, so a release that changes the site
+# comes in a PR. Build or preview the site from the repository's root, in the project's own
+# environment, since the CLI reference runs `shipyard --help`:
+#   uv run --with-requirements website/requirements.txt zensical serve
+zensical==0.1.5
+mkdocstrings-python==2.0.11
+griffe-sphinx==0.3.1
+markdown-exec==1.14.0

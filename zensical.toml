@@ -1,6 +1,12 @@
 # The docs site, built by Zensical from website/ into site/, and published to GitHub Pages by
 # .github/workflows/docs.yml. Its pages are in website/ rather than docs/, which keeps the ADRs
-# and is otherwise ignored.
+# and is otherwise ignored. To preview it: `uv run --with-requirements website/requirements.txt
+# zensical serve`, with the tools pinned in website/requirements.txt.
+#
+# The reference pages are generated as the site builds: the CLI's from its --help, run by
+# markdown-exec, and the configuration's and the API's from the code's docstrings and `#:`
+# comments, read by mkdocstrings. Code blocks that show a file of the repo include it with
+# pymdownx.snippets, so a page cannot drift from the file.
 
 [project]
 site_name = "Shipyard"
@@ -10,16 +16,27 @@ repo_url = "https://github.com/ghidav/shipyard"
 repo_name = "ghidav/shipyard"
 docs_dir = "website"
 edit_uri = "edit/main/website/"
+exclude_docs = "requirements.txt"
 
 nav = [
   { "Shipyard" = "index.md" },
   { "Quickstart" = "quickstart.md" },
+  { "Architecture" = "architecture.md" },
+  { "Recipes" = "recipes.md" },
+  { "Providers" = "providers.md" },
+  { "harness-proxy" = "harness-proxy.md" },
+  { "Reference" = [
+    { "CLI" = "reference/cli.md" },
+    { "Configuration" = "reference/configuration.md" },
+    { "API" = "reference/api.md" },
+  ] },
 ]
 
 [project.theme]
 features = [
   "content.code.copy",
   "navigation.footer",
+  "navigation.sections",
 ]
 
 [project.markdown_extensions]
@@ -28,4 +45,24 @@ attr_list = {}
 toc.permalink = true
 pymdownx.highlight = {}
 pymdownx.inlinehilite = {}
-pymdownx.superfences = {}
+pymdownx.snippets.base_path = ["."]
+pymdownx.snippets.check_paths = true
+pymdownx.superfences.custom_fences = [
+  { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
+]
+
+[project.plugins.markdown-exec]
+
+[project.plugins.mkdocstrings.handlers.python]
+paths = ["src"]
+options.extensions = ["griffe_sphinx"]
+options.filters = ["!^_"]
+options.heading_level = 2
+options.members_order = "source"
+options.show_root_heading = true
+options.show_bases = false
+options.show_if_no_docstring = true
+options.show_labels = false
+options.show_signature_annotations = true
+options.separate_signature = true
+options.show_source = false

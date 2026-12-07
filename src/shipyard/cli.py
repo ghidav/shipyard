@@ -211,7 +211,9 @@ def resume(
     directory: Annotated[Path, typer.Argument(metavar="DIRECTORY", help="The run directory.")],
     tag: Annotated[
         str,
-        typer.Option(metavar="TAG", help="The checkpoint to go on from, such as step-10 or final."),
+        typer.Option(
+            "--tag", metavar="TAG", help="The checkpoint to go on from, such as step-10 or final."
+        ),
     ] = "last",
 ) -> None:
     """Go on from checkpoint TAG of the run in DIRECTORY, the last by default, in a new run.

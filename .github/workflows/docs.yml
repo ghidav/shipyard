@@ -18,9 +18,16 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v7
-      # Zensical is before 1.0, so it is pinned: a release that changes the site comes in a PR.
-      # --strict fails the build on a warning, such as a link to a page that is not there.
-      - run: uvx zensical==0.1.5 build --clean --strict
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      # The site's tools are pinned in website/requirements.txt. It builds in the project's
+      # environment, since the CLI reference runs its --help. --strict fails the build on a
+      # warning, such as a link to a page that is not there or a file a snippet names that is not.
+      # Typer prints its help in color under GitHub Actions; the CLI reference wants plain text.
+      - run: uv run --with-requirements website/requirements.txt zensical build --clean --strict
+        env:
+          _TYPER_FORCE_DISABLE_TERMINAL: "1"
       - if: github.event_name == 'push'
         uses: actions/upload-pages-artifact@v5
         with:

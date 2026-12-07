@@ -4,9 +4,9 @@ This page takes one run from an empty directory to a trained checkpoint. The run
 
 The output on this page is copied from real sessions, not written by hand. Long lines are joined, `...` marks what was cut, and the working directory is shown as `~/quickstart`.
 
-## What you need
+## Requirements
 
-Python 3.12 or later and [uv](https://docs.astral.sh/uv/). A [Tinker](https://thinkingmachines.ai/tinker/) API key, since the model trains and samples there. A [Modal](https://modal.com) account for the sandboxes. The sandboxes reach the model through a Cloudflare tunnel that your machine opens, so install [`cloudflared`](https://github.com/cloudflare/cloudflared) or keep Docker running.
+You need Python 3.12 or later and [uv](https://docs.astral.sh/uv/). The model trains and samples on [Tinker](https://thinkingmachines.ai/tinker/), so you need a Tinker API key, and the trials run in [Modal](https://modal.com)'s sandboxes, so you need a Modal account. The sandboxes reach the model through a Cloudflare tunnel that your machine opens, so install [`cloudflared`](https://github.com/cloudflare/cloudflared) or keep Docker running.
 
 ## Install
 
@@ -134,11 +134,11 @@ The first lines open the run. The Tinker clients start a session for the model. 
 
 The bar at the bottom is the step's Harbor job: 64 trials, none masked. A trial that a sandbox or API error cut short is masked, so it is left out instead of being counted as a failure.
 
-The step line says what the step came to. The mean reward over the 64 trials was 0.656. GRPO gives each trial its reward less its group's mean, so a group whose eight trials all scored the same has nothing to train, and four of the eight groups did. The update trained on the other four groups' sequences, 114k tokens, in 33 seconds. `kl` is how far the trainer's logprobs drifted from the ones the sampler gave. On the first step both come from the same weights.
+The step line sums up the step. The mean reward over the 64 trials was 0.656. GRPO gives each trial its reward less its group's mean, so a group whose eight trials all scored the same has nothing to train, and four of the eight groups did. The update trained on the other four groups' sequences, 114k tokens, in 33 seconds. `kl` is how far the trainer's logprobs drifted from the ones the sampler gave. On the first step both come from the same weights.
 
 The last line totals what the run used: 572k tokens on Tinker, and 57.2 minutes of sandbox time summed over the 64 trials. On the clock, the run took 5 minutes.
 
-## What the run left
+## Outputs
 
 The run's directory is under `runs/`, and its Harbor job is under `jobs/`:
 
@@ -166,7 +166,7 @@ runs/grpo__99meW8H/usage.jsonl
 | `checkpoints.jsonl`, `states/` | a row per checkpoint, and the run's state at it |
 | `proxy.log` | the proxy's and the tunnel's log |
 
-The step's row has what the console line leaves out:
+The step's row in `metrics.jsonl` has more than the console line:
 
 ```sh
 jq . runs/grpo__99meW8H/metrics.jsonl
@@ -230,4 +230,4 @@ jq . runs/grpo__99meW8H/checkpoints.jsonl
 
 The trained model stays on Tinker. `sampler_weights` is the path Tinker samples it from. `training_state` is the path to train on from: a new run starts there when `[models.agent] from_checkpoint` names it, for example `--models.agent.from_checkpoint tinker://1c3badc6-2b85-5c3e-aef8-95f3d7efedd8:train:0/weights/final`.
 
-To train for longer, raise `steps` in `recipes/grpo/run.toml`. The [recipes](https://github.com/ghidav/shipyard/tree/main/recipes) folder has the other algorithms, and each recipe's README says what it needs.
+To train for longer, raise `steps` in `recipes/grpo/run.toml`. [Recipes](recipes.md) compares the other recipes, and [Architecture](architecture.md) explains what happened in the step above.
