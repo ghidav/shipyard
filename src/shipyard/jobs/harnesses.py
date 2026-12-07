@@ -93,6 +93,12 @@ PROFILES: dict[str, Profile] = {
                 # Its title call would be sampled from the agent and trained as a chain
                 # of its own, though no turn reads it.
                 "agent": {"title": {"disable": True}},
+                # Its undo snapshots are a git copy of every file the agent touches, kept in
+                # the trial's logs: 5.8 GB over the 4-5 Dec runs, models downloaded by
+                # hf-model-inference among them, and no trial undoes anything. opencode reads
+                # this key from 1.18.30 on (no snapshot folder in real trials on 1.19.6, 5 Dec
+                # 2026); an older one ignores it and keeps its snapshots.
+                "snapshots": False,
             }
         },
     ),
