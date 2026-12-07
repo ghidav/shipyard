@@ -286,3 +286,7 @@ One of a trial's modules: its prompt, or one skill.
 **Costs**:
 A run's tokens, by model and kind (prefill, cache, sample, train), and its sandbox time.
 _Avoid_: bill, usage (the per-call ledger costs are totalled from)
+
+**Reusable tokens**:
+The prompt tokens of a call that a prefix cache could have read rather than prefilled: the prompt and completion of the earlier call its prompt extends, on the same weights. An estimate, and a lower bound, noted beside a job's costs and never billed; cache is what the backend itself reported.
+_Avoid_: reused, cached (what the backend reported), saved

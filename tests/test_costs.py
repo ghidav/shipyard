@@ -65,9 +65,25 @@ def test_sampled_adds_up_each_trials_records_as_the_endpoints_model(tmp_path: Pa
     }
     tokens, noted = billed_tokens(_trials(graded, gone, records=records), "tinker", "Qwen/Qwen3-8B")
     assert tokens == {"tinker": {"Qwen/Qwen3-8B": {"prefill": 3 + 1, "cache": 1, "sample": 6}}}
-    assert noted == {"turned_away": 1, "bridged": 1}
+    assert noted == {"turned_away": 1, "bridged": 1, "reusable_tokens": 0}
     empty = _trials(gone, records={})
-    assert billed_tokens(empty, "tinker", "m") == ({}, {"turned_away": 0, "bridged": 0})
+    assert billed_tokens(empty, "tinker", "m") == (
+        {},
+        {"turned_away": 0, "bridged": 0, "reusable_tokens": 0},
+    )
+
+
+def test_a_job_notes_the_prompt_tokens_a_cache_could_have_read_and_bills_them_all_the_same(
+    tmp_path: Path,
+) -> None:
+    """A call whose prompt extends an earlier call's prompt and completion could have read them
+    from a prefix cache. The backend reported no cache hit, so every prompt token is billed as
+    prefill, and the job notes the 3 + 2 beside."""
+    graded = write_result(tmp_path / "graded", reward=1.0)
+    records = {graded.name: [made("one", "ok", seq=1), made("oneoktwo", "fine", seq=2)]}
+    tokens, noted = billed_tokens(_trials(graded, records=records), "tinker", "Qwen/Qwen3-8B")
+    assert tokens == {"tinker": {"Qwen/Qwen3-8B": {"prefill": 3 + 8, "sample": 2 + 4}}}
+    assert noted == {"turned_away": 0, "bridged": 0, "reusable_tokens": 3 + 2}
 
 
 def test_billed_by_needs_every_trial_that_recorded_a_provider_to_agree(tmp_path: Path) -> None:

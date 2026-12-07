@@ -293,6 +293,35 @@ def test_a_cache_hit_bills_no_more_than_its_prompt() -> None:
     assert Records([made("go", cached=99)]).billed == {"prefill": 0, "cache": 2, "sample": 2}
 
 
+def test_a_cache_could_have_read_the_earlier_call_a_prompt_extends_on_the_same_weights() -> None:
+    """A tool loop's second call repeats its first call's prompt and completion; its third the
+    second's. A call on other weights, or extending none, or turned away, repeats nothing a
+    cache would hold; nor does the same prompt sampled again, which extends no whole call."""
+    first, second, third = _tool_loop()
+    held = Records([first, second, third])
+    once, twice = len(P1) + len(C1), len(P1) + len(C1) + len(T1) + len(C2)
+    assert held.reusable == {1: 0, 2: once, 3: twice}
+    moved = Records([first, replace(second, weights="tinker://model/step-1")])
+    assert moved.reusable == {1: 0, 2: 0}, "a cache is keyed by the weights it was filled on"
+    assert Records([first, made("fresh", seq=2)]).reusable == {1: 0, 2: 0}
+    refused = Records([first, made((*P1, *C1, 9), error=CONTEXT, seq=2)])
+    assert refused.reusable == {1: 0}, "a call turned away never reached the sampler"
+    failed = Records([made(P1, seq=1, error=FAILED), replace(second, seq=2)])
+    assert failed.reusable == {1: 0, 2: 0}, "a call that failed left nothing to read"
+    again = Records([first, replace(first, seq=2)])
+    assert again.reusable == {1: 0, 2: 0}, "a lower bound: a real cache would hit this one"
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_what_a_cache_could_have_read_is_the_same_off_the_wire_as_in_the_proxy(seed: int) -> None:
+    """A run reads a prompt that extends an earlier call's as an `Extension` of it; a cache
+    could have read as many of its tokens as of the whole prompt's."""
+    rng = random.Random(seed)
+    whole = _conversations(rng, calls=rng.randint(1, 30))
+    handed = records_of(json.loads(json.dumps(delta_encoded(whole))))
+    assert Records(handed).reusable == Records(whole).reusable
+
+
 # ----------------------------------------------------------- what a job was served
 
 

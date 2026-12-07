@@ -70,6 +70,7 @@ def test_a_job_writes_its_row_and_a_row_per_model_call_the_proxy_served(
         "call",
         "prompt_tokens",
         "cached_tokens",
+        "reusable_tokens",
         "completion_tokens",
         "stop_reason",
         "sample_ms",
@@ -91,6 +92,9 @@ def test_a_job_writes_its_row_and_a_row_per_model_call_the_proxy_served(
         False,
     )
     assert (rows[1]["cached_tokens"], rows[1]["bridged"], rows[1]["sample_ms"]) == (5, True, 12.0)
+    # The second call's prompt repeats the first call's prompt and completion: 3 + 2 tokens.
+    assert [row["reusable_tokens"] for row in rows] == [0, 5, 0]
+    assert job["reusable_tokens"] == 5, "the job's row sums what a cache could have read"
     assert (rows[2]["error"], rows[2]["completion_tokens"], rows[2]["stop_reason"]) == (
         "context",
         0,

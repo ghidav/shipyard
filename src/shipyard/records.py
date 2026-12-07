@@ -2,8 +2,9 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
+from functools import cached_property
 
-from harness_proxy.wire import BUDGET, CONTEXT, Picture, Record, extends, pictured
+from harness_proxy.wire import BUDGET, CONTEXT, Picture, Record, extended, extends, pictured
 
 #: The `error` of a call the proxy turned away because of the model's own output: a spent
 #: budget or a full context. Any other `error` is a call that failed at the sampler.
@@ -105,6 +106,29 @@ class Records:
             "cache": sum(cached(one) for one in sent),
             "sample": sum(len(one.completion_token_ids) for one in sent),
         }
+
+    @cached_property
+    def reusable(self) -> dict[int, int]:
+        """By call, the prompt tokens a prefix cache keyed by weights could have read rather
+        than prefilled: the prompt and completion of the longest earlier answered call on the
+        same weights that its prompt extends. An estimate beside `cache`, which counts only what
+        the backend reported, as a self-hosted one does not; and a lower bound, as it counts
+        whole earlier calls of the same trial alone: not a prompt sampled twice, nor a prefix
+        that two conversations or two trials share. 0 for a call that extends none, and no
+        entry for a call turned away, which never reached the sampler."""
+        held = self._held
+        found: dict[int, int] = {}
+        for at, one in enumerate(held):
+            if one.error in TURNED_AWAY:
+                continue
+            earlier = [
+                before
+                for before in held[:at]
+                if _answered(before) and before.weights == one.weights
+            ]
+            best = extended(one, earlier)
+            found[one.seq] = 0 if best is None else _span(earlier[best])[1]
+        return found
 
     @property
     def turned_away(self) -> int:
