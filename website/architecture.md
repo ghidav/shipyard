@@ -1,16 +1,16 @@
-# How it works
+# Architecture
 
 A run trains a model on what it did as an agent. Each step, the recipe takes a few tasks and runs the agent on each of them several times, inside the harness it will be used in. Every attempt is graded by the task's own tests, and the model trains on the tokens it sampled. This page follows one step of the `grpo` recipe through the code.
 
-## A recipe is a config and a trainer
+## Config and trainer
 
-The config, `recipes/grpo/run.toml`:
+The recipe's config is `recipes/grpo/run.toml`:
 
 ```toml
 --8<-- "recipes/grpo/run.toml"
 ```
 
-The trainer, `recipes/grpo/trainer.py`:
+Its trainer is `recipes/grpo/trainer.py`:
 
 ```python
 --8<-- "recipes/grpo/trainer.py"
@@ -22,17 +22,17 @@ The trainer holds the algorithm and nothing else. `Trainer`, which it subclasses
 
 ## draw, rollout, update
 
-`step` is written from three calls.
+A recipe's `step` makes three calls.
 
 `draw()` gives out the next batch of tasks. The run's lender holds the training tasks and gives them out in a seeded order, each pass over them shuffled again. A task stays out until its group completes. A recipe may put a task back, so it is given out again before new ones, or retire it, so it is given out no more. What the lender has given out is part of the run's state, so a resume carries on from the same place.
 
 `rollout(tasks, model=..., harness=..., attempts=...)` runs the model on each task `attempts` times, as one Harbor job, and returns a group per task. Each trial starts a sandbox from the task's image, installs the harness, and runs the agent on the task's instruction. When the agent stops, the task's tests run, and their reward is the trial's verdict. A trial whose sandbox, grader or model server failed is masked: it has no reward, and nothing trains on it, since its outcome says nothing about the agent.
 
-Between the two, the recipe scores the groups: it gives each sequence its advantages. GRPO gives each trial its reward less its group's mean, and skips a group whose trials all scored the same, since it has nothing to teach. Scoring is the part of a step most recipes write.
+Between the two, the recipe scores the groups: it gives each sequence its advantages. GRPO gives each trial its reward less its group's mean, and skips a group whose trials all scored the same, since it has nothing to teach. Most recipes differ mainly in how they score.
 
-`update(model, groups)` trains the model on every sequence that has advantages, then publishes its new weights, so the calls that start after it sample them. It trains with one of Tinker's losses, `importance_sampling` by default, or with a loss the recipe writes itself (see [Recipes](recipes.md#a-loss-of-your-own)).
+`update(model, groups)` trains the model on every sequence that has advantages, then publishes its new weights, so the calls that start after it sample them. It trains with one of Tinker's losses, `importance_sampling` by default, or with a loss the recipe writes itself (see [Custom losses](recipes.md#custom-losses)).
 
-## One call
+## Model calls
 
 The harness calls the model the way it would call OpenAI's or Anthropic's API. Each call goes to harness-proxy, a model server that the run starts on its own machine. A sandbox elsewhere, such as Modal's, reaches it through a Cloudflare tunnel.
 
@@ -49,7 +49,7 @@ flowchart LR
 
 The proxy renders the conversation into tokens with the model's renderer and samples the reply from the model's session. It records the reply's token ids and logprobs, and the weights that answered. When the trial ends, the run closes it on the proxy and takes those records, which become the trial's sequences.
 
-The proxy is what makes the update exact. A harness sends the whole conversation with every call, as text, and tokenizing a past reply again does not always give back the tokens the model sampled. So when a call's history quotes one of the proxy's own replies, the proxy builds the prompt from the tokens it sampled instead. This is the bridge. The sequence an update trains on then holds exactly what the model read and wrote, and the logprobs it is compared against are the sampler's own. Where the history cannot be bridged, for example because the harness changed the reply, the proxy renders it afresh, and a call whose prompt does not extend the earlier tokens starts a new sequence. A trial has more than one sequence when its harness runs sub-agents or compacts its history.
+The proxy makes the update exact. A harness sends the whole conversation with every call, as text, and tokenizing a past reply again does not always give back the tokens the model sampled. So when a call's history quotes one of the proxy's own replies, the proxy bridges the call: it builds the prompt from the tokens it sampled for that reply, not from its text. The sequence an update trains on then holds exactly what the model read and wrote, and the logprobs it is compared against are the sampler's own. Where the history cannot be bridged, for example because the harness changed the reply, the proxy renders it afresh, and a call whose prompt does not extend the earlier tokens starts a new sequence. A trial has more than one sequence when its harness runs sub-agents or compacts its history.
 
 The [harness-proxy](harness-proxy.md) page says more about the proxy, the records it keeps and the rules it can check.
 

@@ -1,6 +1,6 @@
 # API
 
-What a recipe imports from `shipyard`, generated from the code's docstrings each time the site is built. [How it works](../how-it-works.md) shows these classes at work in a recipe.
+A recipe imports the classes and functions below from `shipyard`. This page is generated from their docstrings each time the site is built. [Architecture](../architecture.md) shows them at work in the `grpo` recipe.
 
 ::: shipyard.Trainer
     options:

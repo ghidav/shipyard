@@ -1,6 +1,6 @@
 # Providers
 
-A model's provider is who serves it and bills its tokens. Shipyard can train a model on four of them: Tinker, Together, Baseten and Fireworks. A model on any other provider, such as Anthropic, can be rolled out but not trained.
+A model's provider serves it and bills its tokens. Shipyard can train a model on four of them: Tinker, Together, Baseten and Fireworks. A model on any other provider, such as Anthropic, can be rolled out but not trained.
 
 The provider is a key of the model's table. To move the `grpo` recipe's agent to Fireworks, install the extra, put `FIREWORKS_API_KEY` in `.env`, and change the table:
 
@@ -44,9 +44,9 @@ On [Baseten](https://www.baseten.co), a model trains and samples on Loops, on Ba
 
 On [Fireworks](https://fireworks.ai), a model trains on its serverless training, on a shared trainer pool billed by the token. The model's table names it by its Hugging Face name, as on any provider, and the run finds Fireworks's own id for it in Fireworks's catalog. A model the pool does not train is refused when the run opens. Its checkpoints are `fireworks://` paths, and the run deletes its session when it closes.
 
-## Models you only call
+## API-only models
 
-`provider = "anthropic"`, or another provider's name, gives the model to the harness as that provider's own API, with the harness's own credentials, such as `ANTHROPIC_API_KEY`. The run rolls it out and grades its trials, but cannot train it or score its tokens, and the proxy does not see its calls, so its trials keep no records and [rules](harness-proxy.md#rules) do not apply to them. It is what [`gepa`](recipes.md#choosing-one) uses to tune the prompt and skills of a model such as Claude, through `claude-code`.
+`provider = "anthropic"`, or another provider's name, gives the model to the harness as that provider's own API, with the harness's own credentials, such as `ANTHROPIC_API_KEY`. The run rolls it out and grades its trials, but cannot train it or score its tokens, and the proxy does not see its calls, so its trials keep no records and [rules](harness-proxy.md#rules) do not apply to them. The [`gepa`](recipes.md#the-shipped-recipes) recipe uses one to tune the prompt and skills of a model such as Claude, through `claude-code`.
 
 ## Sandboxes
 

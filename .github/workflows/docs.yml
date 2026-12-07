@@ -24,7 +24,10 @@ jobs:
       # The site's tools are pinned in website/requirements.txt. It builds in the project's
       # environment, since the CLI reference runs its --help. --strict fails the build on a
       # warning, such as a link to a page that is not there or a file a snippet names that is not.
+      # Typer prints its help in color under GitHub Actions; the CLI reference wants plain text.
       - run: uv run --with-requirements website/requirements.txt zensical build --clean --strict
+        env:
+          _TYPER_FORCE_DISABLE_TERMINAL: "1"
       - if: github.event_name == 'push'
         uses: actions/upload-pages-artifact@v5
         with:

@@ -1,6 +1,6 @@
 # Configuration
 
-A run's config is its `run.toml`. Its tables are below, with every key, its type and its default, generated from the code each time the site is built. A config is checked against them before anything opens, and a key a table does not know stops the run. `shipyard run <recipe> --dry` prints the whole config as a run would read it, defaults included.
+A run's config is its `run.toml`. This page lists its tables with every key, its type and its default, and it is generated from the code each time the site is built. A config is checked against them before anything opens, and a key a table does not know stops the run. `shipyard run <recipe> --dry` prints the whole config as a run would read it, defaults included.
 
 A recipe's own keys go in `[recipe]`, beside the ones every run reads, and the recipe's `README.md` lists them.
 
