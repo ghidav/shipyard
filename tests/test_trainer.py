@@ -805,7 +805,7 @@ def test_resuming_a_finished_run_opens_none_and_one_with_more_steps_goes_on_from
     # Given more steps, the finished run is a checkpoint like any other.
     toml = directory / files.CONFIG
     toml.write_text(toml.read_text().replace("steps = 1", "steps = 2"))
-    more = runner.invoke(app, ["resume", str(directory)])
+    more = runner.invoke(app, ["resume", str(directory), "--tag", "final"])
     assert more.exit_code == 0, more.output
     (other,) = [one for one in runs.iterdir() if one != directory]
     assert f"run {other.name} goes on from {directory.name} at final" in more.output
