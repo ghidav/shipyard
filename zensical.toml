@@ -1,0 +1,31 @@
+# The docs site, built by Zensical from website/ into site/, and published to GitHub Pages by
+# .github/workflows/docs.yml. Its pages are in website/ rather than docs/, which keeps the ADRs
+# and is otherwise ignored.
+
+[project]
+site_name = "Shipyard"
+site_description = "Post-training framework for AI agents on Harbor tasks."
+site_url = "https://ghidav.github.io/shipyard/"
+repo_url = "https://github.com/ghidav/shipyard"
+repo_name = "ghidav/shipyard"
+docs_dir = "website"
+edit_uri = "edit/main/website/"
+
+nav = [
+  { "Shipyard" = "index.md" },
+  { "Quickstart" = "quickstart.md" },
+]
+
+[project.theme]
+features = [
+  "content.code.copy",
+  "navigation.footer",
+]
+
+[project.markdown_extensions]
+admonition = {}
+attr_list = {}
+toc.permalink = true
+pymdownx.highlight = {}
+pymdownx.inlinehilite = {}
+pymdownx.superfences = {}
