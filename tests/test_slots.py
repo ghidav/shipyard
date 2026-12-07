@@ -5,6 +5,7 @@ trials take a slot that frees before any other."""
 from __future__ import annotations
 
 import asyncio
+from collections import defaultdict
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -148,20 +149,22 @@ async def test_harbors_trial_waits_for_its_turn_at_its_agents_start_and_gives_it
         """Stands in for Harbor's trial: it calls the agent's hooks, as Harbor's run does."""
 
         def __init__(self, config: TrialConfig) -> None:
-            self.hooks: dict[TrialEvent, Any] = {}
+            self.hooks: dict[TrialEvent, list[Any]] = defaultdict(list)
 
         @classmethod
         async def create(cls, config: TrialConfig) -> Harbor:
             return cls(config)
 
         def add_hook(self, event: TrialEvent, hook: Any) -> None:
-            self.hooks[event] = hook
+            self.hooks[event].append(hook)
 
         async def run(self) -> str:
             event = SimpleNamespace()
-            await self.hooks[TrialEvent.AGENT_START](event)
+            for hook in self.hooks[TrialEvent.AGENT_START]:
+                await hook(event)
             held.append(slots.used)
-            await self.hooks[TrialEvent.AGENT_END](event)
+            for hook in self.hooks[TrialEvent.AGENT_END]:
+                await hook(event)
             held.append(slots.used)
             return "ran"
 

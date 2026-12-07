@@ -152,6 +152,10 @@ _Avoid_: running (also covers warming and grading)
 Said of a trial whose tests are running, after its agent has finished.
 _Avoid_: verifying, judging
 
+**Leftovers**:
+The processes a trial's agent left running in its sandbox when it ended, or ran out of time; they are stopped before grading, except servers and what was running before the agent started, and the trial's `leftovers.json` lists them.
+_Avoid_: orphans, zombies (a zombie is a process that has already ended)
+
 **Completed**:
 Said of a trial with its verdict: graded or masked.
 _Avoid_: done, finished
