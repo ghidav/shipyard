@@ -270,11 +270,11 @@ def said(row: Mapping[str, Any], steps: int, seconds: float) -> str:
         parts.append(f"{row['uniform']} of {row['groups']} groups with nothing to train")
     if row.get("train_tokens"):
         took = row.get("update_seconds")
-        update = f" in {_duration(took)}" if took is not None else ""
+        update = f" in {duration(took)}" if took is not None else ""
         parts.append(f"trained on {_count(row['train_tokens'])} tokens{update}")
     if row.get("kl_v1") is not None:
         parts.append(f"kl {row['kl_v1']:.2g}")
-    return f"step {row['step']} of {steps}: {', '.join(parts)}; took {_duration(seconds)}"
+    return f"step {row['step']} of {steps}: {', '.join(parts)}; took {duration(seconds)}"
 
 
 def evaluated(row: Mapping[str, Any]) -> str:
@@ -295,7 +295,7 @@ def spent(costs: Costs) -> str:
         for model, counts in models.items()
     ]
     found += [
-        f"{int(held['trials'])} trials in {name} over {_duration(held['seconds'])}"
+        f"{int(held['trials'])} trials in {name} over {duration(held['seconds'])}"
         for name, held in costs.sandboxes.items()
         if held.get("trials")
     ]
@@ -310,7 +310,8 @@ def _count(tokens: int) -> str:
     return f"{tokens:,}"
 
 
-def _duration(seconds: float) -> str:
+def duration(seconds: float) -> str:
+    """Return `seconds` as a run's lines say a wait: in seconds, minutes or hours."""
     if seconds >= 5400:
         return f"{seconds / 3600:.1f} h"
     if seconds >= 90:

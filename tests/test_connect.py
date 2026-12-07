@@ -4,7 +4,9 @@ the run's proxy, or the run is refused, before anything opens."""
 
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -13,7 +15,8 @@ import pytest
 
 from proxies import MODEL
 from shipyard.model import Models
-from shipyard.models.backends import API, Connected, connect
+from shipyard.models import backends
+from shipyard.models.backends import API, Connected, connect, waited
 from shipyard.models.clients.tinker import SERVE_TTL
 from shipyard.run.directory import open_run
 from tests.fakes import START, FakeProxy
@@ -120,9 +123,90 @@ async def test_every_model_opens_a_session_the_untrained_first_then_the_trained_
             "each serves its starting weights: the teacher its base model, the agent a save"
         )
         assert ("save_weights_for_sampler", "start", SERVE_TTL) in service.client.calls
+        assert proxy.sampled == ["teacher", "agent"], "each lane takes its first sample, in order"
     assert [status for status, _ in service.closed] == ["success", "success"], (
         "each session ends with the run"
     )
+
+
+async def test_a_sampler_that_fails_its_first_sample_stops_the_run_as_it_opens(
+    tmp_path: Path, fakes: tuple[FakeProxy, FakeService]
+) -> None:
+    """The run has each lane take its first sample on its starting weights before any trial
+    opens: a sampler that fails it fails the run there, and what opened is closed, the proxy
+    too."""
+    proxy, service = fakes
+    proxy.sampler_down.add("agent")
+    made, _ = connected(tmp_path)
+    with pytest.raises(RuntimeError, match="refused lane agent's first sample"):
+        async with made:
+            pass
+    assert proxy.sampled == ["agent"] and proxy.stopped == 1, "the proxy is stopped with the run"
+    assert [status for status, _ in service.closed] == ["errored"]
+
+
+async def test_a_proxy_older_than_first_samples_takes_none_and_the_run_opens(
+    tmp_path: Path, fakes: tuple[FakeProxy, FakeService], caplog: pytest.LogCaptureFixture
+) -> None:
+    proxy, service = fakes
+    proxy.older = True
+    made, _ = connected(tmp_path)
+    with caplog.at_level(logging.INFO, logger="shipyard.models.endpoints"):
+        async with made:
+            assert proxy.sampled == ["agent"], "it was asked"
+    assert "lane agent took no first sample" in caplog.text
+    assert [status for status, _ in service.closed] == ["success"]
+
+
+async def test_a_long_step_of_opening_says_at_each_heartbeat_that_the_run_still_waits(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(backends, "HEARTBEAT_SECONDS", 0.05)
+
+    async def slow() -> str:
+        await asyncio.sleep(0.3)
+        return "weights"
+
+    with caplog.at_level(logging.INFO, logger="shipyard.models.backends"):
+        assert await waited("agent's starting weights", slow()) == "weights"
+        assert await waited("a quick step", asyncio.sleep(0, result=1)) == 1
+    said = [record.getMessage() for record in caplog.records]
+    assert any(one.startswith("waiting for agent's starting weights: ") for one in said)
+    assert said[-1].startswith("agent's starting weights: done after"), "and how long it took"
+    assert not any("quick step" in one for one in said), "a step quicker than a beat says nothing"
+
+
+async def test_a_step_that_fails_is_not_said_to_be_done_and_a_cancelled_one_cleans_up_first(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(backends, "HEARTBEAT_SECONDS", 0.05)
+
+    async def failing() -> None:
+        await asyncio.sleep(0.12)
+        raise RuntimeError("the engines did not load")
+
+    with caplog.at_level(logging.INFO, logger="shipyard.models.backends"):
+        with pytest.raises(RuntimeError, match="the engines did not load"):
+            await waited("agent's first sample", failing())
+    said = [record.getMessage() for record in caplog.records]
+    assert any(one.startswith("waiting for agent's first sample") for one in said)
+    assert not any("done after" in one for one in said)
+
+    cleaned: list[str] = []
+
+    async def opening() -> None:
+        try:
+            await asyncio.sleep(60)
+        finally:
+            await asyncio.sleep(0.01)  # as a session closes its client when its open is cancelled
+            cleaned.append("closed")
+
+    step = asyncio.create_task(waited("agent's model to open", opening()))
+    await asyncio.sleep(0.02)
+    step.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await step
+    assert cleaned == ["closed"], "the step's own clean-up ran before the wait gave up"
 
 
 async def test_any_number_of_models_train_each_on_its_own_training_state(

@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from types import ModuleType
 from typing import Any
 
+import tinker
 from aiohttp import web
 
 from harness_proxy import backends, cookbook, keepalive
@@ -27,6 +28,7 @@ from harness_proxy.wire import (
     TRIALS_PATH,
     Opening,
     Published,
+    Sampled,
     Served,
     health,
     new_token,
@@ -204,6 +206,23 @@ class Lane:
         weights = self.served
         return await self.hold(weights), weights
 
+    async def first_sample(self) -> Sampled:
+        """Take the lane's first sample: one token on the weights it serves, as a trial's first
+        call would ask for. The run has it taken before its first trial opens, so that a sampler
+        that cannot answer stops the run, not each of its trials."""
+        prompt = self.renderer_for("").build_generation_prompt(
+            [{"role": "user", "content": "Reply with OK."}]
+        )
+        client, weights = await self.lease()
+        started = time.perf_counter()
+        try:
+            await client.sample_async(
+                prompt=prompt, num_samples=1, sampling_params=tinker.SamplingParams(max_tokens=1)
+            )
+        finally:
+            self.release(weights)
+        return Sampled(weights, time.perf_counter() - started)
+
     async def _keep(self, weights: str | None) -> None:
         """Serve `weights` to the trials that follow the lane, through a client the lane holds
         until it keeps others. `ValueError` for weights under another backend's prefix."""
@@ -364,6 +383,7 @@ class Server:
         app.router.add_post(TRIALS_PATH, self._serve_open)
         app.router.add_post(f"{TRIALS_PATH}/{{trial}}/close", self._serve_close)
         app.router.add_post(f"{LANES_PATH}/{{lane}}/serve", self._serve_publish)
+        app.router.add_post(f"{LANES_PATH}/{{lane}}/sample", self._serve_sample)
         runner = web.AppRunner(app)
         await runner.setup()
         await web.TCPSite(runner, self.bind, self.bind_port).start()
@@ -549,6 +569,27 @@ class Server:
             "" if published.version is None else f", as version {published.version}",
         )
         return web.json_response({"lane": lane.name, **published.body})
+
+    async def _serve_sample(self, request: Any) -> Any:
+        """Have the lane the path names take its first sample, and answer it; 400 for a lane
+        the proxy does not serve, and 502 for a sampler that failed, its error in the body,
+        whole: a reason line cannot carry an error of several lines."""
+        try:
+            lane = self.lane(request.match_info["lane"])
+        except Refused as refused:
+            raise web.HTTPBadRequest(reason=str(refused)) from None
+        try:
+            sampled = await lane.first_sample()
+        except Exception as failed:  # noqa: BLE001 - the run is told what the sampler said
+            error = f"the sampler failed its first sample: {type(failed).__name__}: {failed}"
+            return web.json_response({"error": error}, status=502)
+        logger.info(
+            "lane %s answered its first sample on %s in %.1f s",
+            lane.name,
+            sampled.weights or lane.model,
+            sampled.seconds,
+        )
+        return web.json_response({"lane": lane.name, **sampled.body})
 
     def _control_middleware(self) -> Any:
         """Return the first middleware: health, then the run's routes behind the control token."""

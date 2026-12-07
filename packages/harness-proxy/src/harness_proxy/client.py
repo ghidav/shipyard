@@ -29,12 +29,14 @@ from harness_proxy.wire import (
     Opening,
     Published,
     Record,
+    Sampled,
     Served,
     call_log_in,
     closing_path,
     lanes_in,
     new_token,
     records_in,
+    sampling_path,
     serving_path,
 )
 
@@ -49,6 +51,9 @@ STOP_SECONDS = 30.0
 #: lose a trial: the proxy answers an open or a close asked again as it answered the first.
 CONTROL_ATTEMPTS = 4
 CONTROL_TIMEOUT = 120.0
+#: Seconds the run waits for a lane's first sample: a sampler loads its engines, or a deployment
+#: scales up from none, on the first one it is asked for.
+FIRST_SAMPLE_SECONDS = 1800.0
 PAUSES = (1.0, 2.0, 4.0)
 #: Settings passed to serve as flags, which describe the process. Its lanes, and the rest,
 #: go in `--settings`.
@@ -255,6 +260,32 @@ class Proxy:
         gave them. `RuntimeError` if the proxy refuses it."""
         body = Published(weights, version).body
         await self._control(serving_path(lane), body, what=f"publish {weights} in lane {lane}")
+
+    async def first_sample(self, lane: str) -> Sampled | None:
+        """Have `lane` take its first sample and return it; None from a proxy older than the
+        route, which takes none. It is asked once, and waits as long as the sampler takes, up
+        to `FIRST_SAMPLE_SECONDS`: `RuntimeError` for a sampler that failed, with its error, or
+        that did not answer in that time."""
+        url = f"{self.loopback}{sampling_path(lane)}"
+        headers = {"Authorization": f"Bearer {self.control_token}"}
+        try:
+            async with httpx.AsyncClient(
+                timeout=FIRST_SAMPLE_SECONDS, transport=self.transport
+            ) as client:
+                answered = await client.post(url, headers=headers)
+        except httpx.ReadTimeout as failed:
+            raise RuntimeError(
+                f"lane {lane}'s sampler did not answer its first sample in "
+                f"{FIRST_SAMPLE_SECONDS / 60:.0f} min, through the proxy at {self.origin}"
+            ) from failed
+        if answered.status_code == 404:
+            return None
+        if answered.is_error:
+            raise RuntimeError(
+                f"the proxy at {self.origin} refused lane {lane}'s first sample: "
+                f"{answered.status_code} {answered.text[:1000]}"
+            )
+        return Sampled.of(answered.json())
 
     async def close(self, trial: str) -> list[Record]:
         """Close `trial` and return its records, in request order. `RuntimeError` for a trial
