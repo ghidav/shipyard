@@ -4,11 +4,14 @@ and the events the engine reports to them."""
 from __future__ import annotations
 
 import io
+import logging
+import re
 from pathlib import Path
 
 import pytest
 from rich.console import Console
 
+from shipyard.cli import Above
 from shipyard.config import Rollout
 from shipyard.jobs.engine import HarborEngine, Job
 from shipyard.jobs.harnesses import Harness
@@ -82,3 +85,26 @@ async def test_the_engine_reports_each_trial_and_the_jobs_masked_count_once_judg
         *[("finished", "job-0000", None)] * 3,
         ("done", "job-0000", 1),
     ]
+
+
+def test_the_console_logs_above_the_bars_rather_than_after_the_bar_drawn_last() -> None:
+    out = io.StringIO()
+    bars = Bars(Console(file=out, force_terminal=True, width=100))
+    console = Above()
+    console.setFormatter(logging.Formatter("%(message)s"))
+    logger = logging.getLogger("tests.progress.above")
+    logger.addHandler(console)
+    logger.propagate = False
+    logger.setLevel(logging.INFO)
+    try:
+        bars.started("run-0000", trials=2)
+        bars.finished("run-0000")
+        logger.info("step 1 of 1: reward 0.500")
+        bars.close()
+    finally:
+        logger.removeHandler(console)
+    shown = [
+        re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", line).split("\r")[-1]
+        for line in out.getvalue().split("\n")
+    ]
+    assert "step 1 of 1: reward 0.500" in shown, "the line is a line of its own, not the bar's tail"
