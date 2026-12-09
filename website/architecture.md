@@ -2,6 +2,10 @@
 
 A run trains a model on what it did as an agent. Each step, the recipe takes a few tasks and runs the agent on each of them several times, inside the harness it will be used in. Every attempt is graded by the task's own tests, and the model trains on the tokens it sampled. This page follows one step of the `grpo` recipe through the code.
 
+[![One step of the grpo recipe. shipyard run reads run.toml and trainer.py. The trainer rolls tasks out on Harbor, where each sandbox holds the task, the modules and the harness. The harness calls harness-proxy, which samples from the Training API and records the tokens and logprobs. The rewards and the token records make the groups, which the trainer scores and passes to update, and the Training API's trainer updates the weights the sampler serves. Harbor's jobs, the proxy's requests and the Training API's usage are logged in the run's directory.](images/architecture.svg)](images/architecture.svg)
+
+The numbers in the figure follow a step in order: the run starts, the agent samples its rollouts, the groups come back and are scored, the model is updated, and the step is logged.
+
 ## Config and trainer
 
 The recipe's config is `recipes/grpo/run.toml`:
@@ -35,17 +39,6 @@ Between the two, the recipe scores the groups: it gives each sequence its advant
 ## Model calls
 
 The harness calls the model the way it would call OpenAI's or Anthropic's API. Each call goes to harness-proxy, a model server that the run starts on its own machine. A sandbox elsewhere, such as Modal's, reaches it through a Cloudflare tunnel.
-
-```mermaid
-flowchart LR
-    harness["the harness, in the trial's sandbox"] -->|"an OpenAI or Anthropic call"| proxy["harness-proxy, on the run's machine"]
-    proxy -->|"the prompt as tokens"| session["the model's session: Tinker, Together, Baseten or Fireworks"]
-    session -->|"the reply's tokens and logprobs"| proxy
-    proxy -->|"the reply"| harness
-    proxy -->|"the trial's records, when it closes"| run["the run: score, then update"]
-    run -->|"update"| session
-    session -.->|"new weights, for the next calls"| proxy
-```
 
 The proxy renders the conversation into tokens with the model's renderer and samples the reply from the model's session. It records the reply's token ids and logprobs, and the weights that answered. When the trial ends, the run closes it on the proxy and takes those records, which become the trial's sequences.
 
