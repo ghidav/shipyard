@@ -50,9 +50,9 @@ next:
 OVERRIDES = "shipyard.overrides"
 #: What `run --help` says of them.
 SETTABLE = (
-    "Any key of the config can be set for this run as --table.key VALUE, such as "
-    "--data.train swe-bench or --recipe.steps 1. --dry prints every key, with the value the "
-    "run takes."
+    "Any key of the config can be set for this run as --table.key VALUE, for example "
+    "--data.train swe-bench or --recipe.steps 1. --dry prints every key with the value the run "
+    "will use."
 )
 
 #: The run the lines logged now are of, when several train in this process: the console names it.
@@ -86,7 +86,7 @@ class Above(logging.StreamHandler):
 
 
 app = typer.Typer(
-    help="Train with a recipe: a run.toml, and a trainer.py whose step it writes.",
+    help="Train agents on Harbor tasks with a recipe: a run.toml and a trainer.py.",
     no_args_is_help=True,
     context_settings={"help_option_names": ["-h", "--help"]},
 )
@@ -131,9 +131,10 @@ def main(
     logging.basicConfig(level=logging.INFO, handlers=[console])
 
 
-@app.command()
+@app.command(short_help="Copy the built-in recipes and write .env.example.")
 def init() -> None:
-    """Copy the built-in recipes into ./recipes, and write ./.env.example, keeping what is there."""
+    """Copy the built-in recipes into ./recipes and write ./.env.example. Files already there
+    are kept."""
     try:
         copied, kept, wrote = initialized(Path.cwd())
     except FileNotFoundError as missing:
@@ -158,37 +159,38 @@ class Overridable(TyperCommand):
         return super().parse_args(ctx, rest)
 
 
-@app.command(
-    cls=Overridable, epilog=SETTABLE, short_help="Train a recipe: its run.toml, by its trainer.py."
-)
+@app.command(cls=Overridable, epilog=SETTABLE, short_help="Start a run from a recipe.")
 def run(
     ctx: typer.Context,
     config: Annotated[
-        Path, typer.Argument(metavar="CONFIG", help="A run.toml, or the directory holding one.")
+        Path, typer.Argument(metavar="CONFIG", help="A run.toml, or the directory that holds one.")
     ],
     trainer: Annotated[
         Path | None,
         typer.Argument(
             metavar="TRAINER",
-            help="A Python file defining one Trainer subclass; by default the trainer.py "
-            "beside the run.toml.",
+            help="A Python file that defines one Trainer subclass. Defaults to the trainer.py "
+            "next to the run.toml.",
         ),
     ] = None,
     root: Annotated[
         Path | None,
-        typer.Option(metavar="DIR", help="Where runs live; default $SHIPYARD_RUNS, else ./runs."),
+        typer.Option(
+            metavar="DIR",
+            help="The folder for runs. Defaults to $SHIPYARD_RUNS, or ./runs if it is unset.",
+        ),
     ] = None,
     dry: Annotated[
         bool,
         typer.Option(
             "--dry",
-            help="Print the config as the run reads it, defaults included, and run the "
-            "checks the run makes before it opens anything; then stop, with no run made.",
+            help="Print the config with its defaults, run the checks a run makes before it "
+            "starts, and exit without starting a run.",
         ),
     ] = False,
 ) -> None:
-    """Run CONFIG, trained by TRAINER, by default the trainer.py beside it. A config whose
-    model names a list of seeds starts a run for each, trained together in this process."""
+    """Start a run from CONFIG, trained by TRAINER. If a model in CONFIG lists several seeds, a
+    run starts for each seed, and the runs train together in this process."""
     overrides = ctx.meta.get(OVERRIDES)
     if dry:
         _dry(config, trainer, overrides)
@@ -206,18 +208,23 @@ def run(
     _train([Going(directory, loaded) for directory, loaded in opened])
 
 
-@app.command(short_help="Go on from a run's checkpoint, in a new run.")
+@app.command(short_help="Continue a run from a checkpoint, as a new run.")
 def resume(
-    directory: Annotated[Path, typer.Argument(metavar="DIRECTORY", help="The run directory.")],
+    directory: Annotated[
+        Path, typer.Argument(metavar="DIRECTORY", help="The directory of the run to continue.")
+    ],
     tag: Annotated[
         str,
         typer.Option(
-            "--tag", metavar="TAG", help="The checkpoint to go on from, such as step-10 or final."
+            "--tag",
+            metavar="TAG",
+            help="The checkpoint to continue from, such as step-10 or final.",
         ),
     ] = "last",
 ) -> None:
-    """Go on from checkpoint TAG of the run in DIRECTORY, the last by default, in a new run.
-    The runs it started with that have steps left go on with it, each from its own."""
+    """Continue the run in DIRECTORY from checkpoint TAG, the last one by default, as a new run.
+    Runs that were started together with it and have steps left continue too, each from its own
+    checkpoint."""
     origin = Path(directory)
     try:
         found = resumed_together(origin, tag=tag)
