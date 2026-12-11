@@ -30,7 +30,7 @@ from shipyard.run.directory import (
     trainer_class,
     trainer_in,
 )
-from shipyard.run.dry import checked
+from shipyard.run.dry import checked, missing_data
 from shipyard.run.needs import unmet
 
 logger = logging.getLogger(__name__)
@@ -253,10 +253,11 @@ def _dry(path: Path, trainer: Path | None, overrides: Mapping[str, str] | None) 
     read = f"{config_file(path)}" + (f" with {given}" if given else "")
     header = f"# {read}, as {made.__name__} reads it\n\n"
     lacking = unmet(loaded)
-    if lacking:  # the check would only say the same, as a backend it cannot reach
+    if lacking:  # the check would stop at a backend it cannot reach; the data it can still find
         typer.echo(header + shown(loaded), nl=False)
         typer.echo("", err=True)
-        _refuse(ConfigError([*lacking, "the run would stop before it opens; no run was made"]))
+        stopped = "the run would stop before it opens; no run was made"
+        _refuse(ConfigError([*lacking, *missing_data(loaded), stopped]))
     try:
         found = checked(made, *started)
     except (ValueError, KeyError, OSError) as refused:  # KeyError: a model the recipe reads
