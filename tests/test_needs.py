@@ -17,6 +17,7 @@ from shipyard.run import needs
 from shipyard.run.needs import PROVIDERS, missing_module, unmet
 from tests.runs import GRPO, GRPO_FILE, run_toml
 from tests.test_connect import agent_keys
+from tests.test_overrides import ANSI
 
 NO_KEYS = ("TOGETHER_API_KEY", "BASETEN_API_KEY", "FIREWORKS_API_KEY", "TINKER_CREDENTIAL_CMD")
 
@@ -211,5 +212,6 @@ def test_the_cli_says_its_version_and_takes_h_for_help() -> None:
 def test_help_shows_no_value_beside_a_flag(given: list[str]) -> None:
     """A flag such as --dry takes no value, so its help shows none: Typer 0.29 shows <bool>."""
     result = CliRunner().invoke(app, given)
-    assert result.exit_code == 0 and "--help" in result.output
-    assert "<bool>" not in result.output and "BOOLEAN" not in result.output
+    shown = ANSI.sub("", result.output)
+    assert result.exit_code == 0 and "--help" in shown
+    assert "<bool>" not in shown and "BOOLEAN" not in shown
