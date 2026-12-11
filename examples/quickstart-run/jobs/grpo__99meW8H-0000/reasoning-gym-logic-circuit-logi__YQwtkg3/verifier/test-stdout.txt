@@ -1,0 +1,3 @@
+Found answer = 0
+Writing reward=1.0 to /logs/verifier/reward.txt
+Test script exit status: 0

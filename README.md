@@ -26,13 +26,13 @@ shipyard init                                                    # copy the reci
 cp .env.example .env                                             # then set TINKER_API_KEY in .env
 uvx modal setup                                                  # log in to Modal, or set its keys in .env
 uvx harbor@0.24.0 datasets download reasoning-gym-easy -o tasks  # the recipes' tasks, in tasks/reasoning-gym-easy/
-shipyard run recipes/dapo                                        # the run writes runs/dapo__<id>/
+shipyard run recipes/grpo --recipe.steps 1                       # the run writes runs/grpo__<id>/
 ```
 
-As shipped, the run takes about 1 h 45 min and costs about $20: $15 of Tinker and $5 of Modal, measured in November 2026. Add `--recipe.steps 1` to stop after the first step, about 10 minutes and under $2.
+The last command runs one step of `recipes/grpo`, as the docs' [Quickstart](https://ghidav.github.io/shipyard/quickstart/) does. That step took 5 minutes on 5 December 2026, and [`examples/quickstart-run/`](examples/quickstart-run/) holds the files it wrote. Without `--recipe.steps 1`, a recipe runs all its steps: as shipped, `recipes/dapo` takes about 1 h 45 min and costs about $20, $15 of Tinker and $5 of Modal, measured in November 2026.
 
 > [!IMPORTANT]
-> Add `--dry` to see every setting the run would use, defaults included, and to check the run without starting it: the checks it makes before it opens anything, and the keys and logins it needs here.
+> Add `--dry` to see every setting the run would use, defaults included, and to check the run without starting it: the checks it makes before it opens anything, and the keys, logins, datasets and tunnel it needs here.
 
 > [!TIP]
 > For anything longer than a smoke test, start the run on a cloud VM rather than a laptop, for example in US East, and inside `tmux` so it outlives your SSH session. Every model call passes through the proxy on the machine that started the run, and that machine uploads each update's training data, so a laptop's distance, uplink and sleep slow or stall the whole run.
@@ -56,7 +56,8 @@ The trainer updates on exactly what the agent sampled: `harness-proxy` serves th
 src/shipyard/            the Trainer API, with models/, jobs/ and run/
 packages/harness-proxy/  serves the agent to its harnesses, and records every call
 recipes/                 the built-in recipes
-paper/                   the paper's runs: its arms, its eval and a config per table row
+paper/                   the paper's runs: its arms, its eval, a config per table row and its tasks
+examples/quickstart-run/ the files one run of the Quickstart wrote
 skills/                  skills for coding agents: writing recipes, and writing and testing rules
 ```
 

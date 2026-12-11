@@ -1,0 +1,14 @@
+{
+  "steps": 1,
+  "updates": {
+    "agent": 1
+  },
+  "lender": {
+    "place": 8,
+    "out": [],
+    "back": [],
+    "retired": []
+  },
+  "evaluated": null,
+  "modules": null
+}

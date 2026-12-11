@@ -1,0 +1,16 @@
+{
+  "home": "~/quickstart/recipes/grpo",
+  "recipe": {
+    "trainer": "~/quickstart/recipes/grpo/trainer.py",
+    "fingerprint": "97558fcba9c9484b"
+  },
+  "process": {
+    "pid": 17817,
+    "started_at": "2026-12-05T00:19:03.819915+00:00",
+    "tinker_base_url": "https://tinker.thinkingmachines.dev/services/tinker-prod",
+    "trainer": "GRPOTrainer",
+    "finished_at": "2026-12-05T00:24:09.715698+00:00",
+    "failed": false,
+    "error": null
+  }
+}

@@ -1,0 +1,1 @@
+{"at": "2026-12-05T00:24:08.596889+00:00", "tag": "final", "step": 1, "state": "states/step-1.json", "training_state": {"agent": "tinker://1c3badc6-2b85-5c3e-aef8-95f3d7efedd8:train:0/weights/final"}, "sampler_weights": {"agent": "tinker://1c3badc6-2b85-5c3e-aef8-95f3d7efedd8:train:0/sampler_weights/final"}, "ttl_hours": null}

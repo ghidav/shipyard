@@ -1,0 +1,18 @@
+{
+  "tokens": {
+    "tinker": {
+      "Qwen/Qwen3.5-9B": {
+        "prefill": 81702,
+        "cache": 275072,
+        "sample": 101102,
+        "train": 114415
+      }
+    }
+  },
+  "sandboxes": {
+    "modal": {
+      "trials": 64,
+      "seconds": 3430.958712
+    }
+  }
+}

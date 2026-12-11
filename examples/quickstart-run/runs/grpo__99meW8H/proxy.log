@@ -1,0 +1,197 @@
+~/quickstart/.venv/lib/python3.12/site-packages/harness_proxy/backends/tinker.py:56: FutureWarning: DEPRECATED: ServiceClient.get_server_capabilities_async() is deprecated and will be removed in a future tinker SDK version. Use `await tinker.RestClient().get_server_capabilities()` instead; RestClient needs no ServiceClient.
+  caps = await service.get_server_capabilities_async()
+listening on port 58933 as 127.0.0.1
+serving Qwen/Qwen3.5-9B in lane agent
+serving agent at http://127.0.0.1:58933
+opening a quick tunnel: /opt/homebrew/bin/cloudflared tunnel --no-autoupdate --url http://127.0.0.1:58933
+$ /opt/homebrew/bin/cloudflared tunnel --no-autoupdate --url http://127.0.0.1:58933
+2026-12-05T00:19:14Z INF Thank you for trying Cloudflare Tunnel. Doing so, without a Cloudflare account, is a quick way to experiment and try it out. However, be aware that these account-less Tunnels have no uptime guarantee, are subject to the Cloudflare Online Services Terms of Use (https://www.cloudflare.com/website-terms/), and Cloudflare reserves the right to investigate your use of Tunnels for violations of such terms. If you intend to use Tunnels in production you should use a pre-created named tunnel by following: https://developers.cloudflare.com/cloudflare-one/connections/connect-apps
+2026-12-05T00:19:14Z INF Requesting new quick Tunnel on trycloudflare.com...
+2026-12-05T00:19:18Z INF +--------------------------------------------------------------------------------------------+
+2026-12-05T00:19:18Z INF |  Your quick Tunnel has been created! Visit it at (it may take some time to be reachable):  |
+2026-12-05T00:19:18Z INF |  https://lock-distance-ricky-fallen.trycloudflare.com                                      |
+2026-12-05T00:19:18Z INF +--------------------------------------------------------------------------------------------+
+2026-12-05T00:19:18Z INF Cannot determine default configuration path. No file [config.yml config.yaml] in [~/.cloudflared ~/.cloudflare-warp ~/cloudflare-warp /etc/cloudflared /usr/local/etc/cloudflared]
+2026-12-05T00:19:18Z INF Version 2026.11.0 (Checksum f1cba31020549fe93f1327dee784bdadbfa6bb924cef80629bd0dbe3827fc0ec)
+2026-12-05T00:19:18Z INF GOOS: darwin, GOVersion: go1.27.4, GoArch: arm64
+2026-12-05T00:19:18Z INF Settings: map[ha-connections:1 no-autoupdate:true protocol:quic url:http://127.0.0.1:58933]
+tunnel to port 58933 is up at https://lock-distance-ricky-fallen.trycloudflare.com
+tunnel at https://lock-distance-ricky-fallen.trycloudflare.com
+2026-12-05T00:19:18Z INF cloudflared will not automatically update if installed by a package manager.
+2026-12-05T00:19:18Z INF Generated Connector ID: c84f422e-de4c-4cf3-881a-95c2e07468a0
+2026-12-05T00:19:18Z INF Initial protocol quic
+2026-12-05T00:19:18Z INF ICMP proxy will use 192.168.x.x as source for IPv4
+2026-12-05T00:19:18Z INF ICMP proxy will use fe80::x in zone en0 as source for IPv6
+2026-12-05T00:19:18Z INF Created ICMP proxy listening on 192.168.x.x:0
+2026-12-05T00:19:18Z INF ICMP proxy will use 192.168.x.x as source for IPv4
+2026-12-05T00:19:18Z INF ICMP proxy will use fe80::x in zone en0 as source for IPv6
+2026-12-05T00:19:18Z INF Starting metrics server on 127.0.0.1:20242/metrics
+2026-12-05T00:19:18Z INF Tunnel connection curve preferences: [X25519MLKEM768 CurveID(65074) CurveP256] connIndex=0 event=0 ip=198.41.200.33
+2026-12-05T00:19:18Z INF Registered tunnel connection connIndex=0 connection=8458016b-bd12-49b2-a3e4-cc4fa06dbde3 event=0 ip=198.41.200.33 location=fco01 protocol=quic
+2026-12-05T00:19:24Z INF +-------------------------------------------------------------------------------------+
+2026-12-05T00:19:24Z INF |                               CONNECTIVITY PRE-CHECKS                               |
+2026-12-05T00:19:24Z INF +-------------------------------------------------------------------------------------+
+2026-12-05T00:19:24Z INF |  COMPONENT         TARGET                     STATUS  DETAILS                       |
+2026-12-05T00:19:24Z INF |  DNS Resolution    region1.v2.argotunnel.com  PASS    DNS Resolved successfully     |
+2026-12-05T00:19:24Z INF |  DNS Resolution    region2.v2.argotunnel.com  PASS    DNS Resolved successfully     |
+2026-12-05T00:19:24Z INF |  UDP Connectivity  region1.v2.argotunnel.com  PASS    QUIC connection successful    |
+2026-12-05T00:19:24Z INF |  UDP Connectivity  region2.v2.argotunnel.com  PASS    QUIC connection successful    |
+2026-12-05T00:19:24Z INF |  TCP Connectivity  region1.v2.argotunnel.com  PASS    HTTP/2 connection successful  |
+2026-12-05T00:19:24Z INF |  TCP Connectivity  region2.v2.argotunnel.com  PASS    HTTP/2 connection successful  |
+2026-12-05T00:19:24Z INF |  Cloudflare API    api.cloudflare.com:443     PASS    API is reachable              |
+2026-12-05T00:19:24Z INF |                                                                                     |
+2026-12-05T00:19:24Z INF |  SUMMARY: Environment is healthy. cloudflared will use 'quic' as primary protocol.  |
+2026-12-05T00:19:24Z INF +-------------------------------------------------------------------------------------+
+2026-12-05T00:19:24Z INF precheck component="DNS Resolution" details="DNS Resolved successfully" run_id=3a2e7b78-e5ac-4e4c-960c-e5cb8eb514a5 status=pass target=region1.v2.argotunnel.com
+2026-12-05T00:19:24Z INF precheck component="DNS Resolution" details="DNS Resolved successfully" run_id=3a2e7b78-e5ac-4e4c-960c-e5cb8eb514a5 status=pass target=region2.v2.argotunnel.com
+2026-12-05T00:19:24Z INF precheck component="UDP Connectivity" details="QUIC connection successful" run_id=3a2e7b78-e5ac-4e4c-960c-e5cb8eb514a5 status=pass target=region1.v2.argotunnel.com
+2026-12-05T00:19:24Z INF precheck component="UDP Connectivity" details="QUIC connection successful" run_id=3a2e7b78-e5ac-4e4c-960c-e5cb8eb514a5 status=pass target=region2.v2.argotunnel.com
+2026-12-05T00:19:24Z INF precheck component="TCP Connectivity" details="HTTP/2 connection successful" run_id=3a2e7b78-e5ac-4e4c-960c-e5cb8eb514a5 status=pass target=region1.v2.argotunnel.com
+2026-12-05T00:19:24Z INF precheck component="TCP Connectivity" details="HTTP/2 connection successful" run_id=3a2e7b78-e5ac-4e4c-960c-e5cb8eb514a5 status=pass target=region2.v2.argotunnel.com
+2026-12-05T00:19:24Z INF precheck component="Cloudflare API" details="API is reachable" run_id=3a2e7b78-e5ac-4e4c-960c-e5cb8eb514a5 status=pass target=api.cloudflare.com:443
+2026-12-05T00:19:24Z INF precheck complete hard_fail=false run_id=3a2e7b78-e5ac-4e4c-960c-e5cb8eb514a5 suggested_protocol=quic
+~/quickstart/.venv/lib/python3.12/site-packages/harness_proxy/backends/tinker.py:50: FutureWarning: DEPRECATED: ServiceClient.create_sampling_client_async() is deprecated and will be removed in a future tinker SDK version. Use `await ServiceClient.create_sampling_client(...)` instead; it returns a future of the client that can be awaited.
+  return await service.create_sampling_client_async(model_path=weights)
+lane agent serves tinker://1c3badc6-2b85-5c3e-aef8-95f3d7efedd8:train:0/sampler_weights/start from now on
+opened trial reasoning-gym-logic-circuit-logi__39DBMiZ in lane agent on the weights published last
+opened trial reasoning-gym-logic-circuit-logi__wAoBKqB in lane agent on the weights published last
+opened trial reasoning-gym-logic-circuit-logi__fgVJEKz in lane agent on the weights published last
+opened trial reasoning-gym-logic-circuit-logi__q7JUeaq in lane agent on the weights published last
+opened trial reasoning-gym-logic-circuit-logi__UyBdJUH in lane agent on the weights published last
+opened trial reasoning-gym-logic-circuit-logi__kQ7uNpk in lane agent on the weights published last
+opened trial reasoning-gym-logic-circuit-logi__YQwtkg3 in lane agent on the weights published last
+opened trial reasoning-gym-logic-circuit-logi__Z59G5W5 in lane agent on the weights published last
+opened trial reasoning-gym-logic-self-referen__F3us3Nz in lane agent on the weights published last
+opened trial reasoning-gym-logic-self-referen__FgS2vkk in lane agent on the weights published last
+opened trial reasoning-gym-logic-self-referen__Yvc2HEs in lane agent on the weights published last
+opened trial reasoning-gym-logic-self-referen__hXhGwdw in lane agent on the weights published last
+opened trial reasoning-gym-logic-self-referen__PMZGwRp in lane agent on the weights published last
+opened trial reasoning-gym-logic-self-referen__gNGaiXY in lane agent on the weights published last
+opened trial reasoning-gym-logic-self-referen__Xc7Y4kF in lane agent on the weights published last
+opened trial reasoning-gym-logic-self-referen__xn97MR2 in lane agent on the weights published last
+opened trial reasoning-gym-algorithmic-rotate__egKWENq in lane agent on the weights published last
+opened trial reasoning-gym-algorithmic-rotate__nWZXzjE in lane agent on the weights published last
+opened trial reasoning-gym-algorithmic-rotate__Pz2zYD5 in lane agent on the weights published last
+opened trial reasoning-gym-algorithmic-rotate__54ocHmd in lane agent on the weights published last
+opened trial reasoning-gym-algorithmic-rotate__MYahvjz in lane agent on the weights published last
+opened trial reasoning-gym-algorithmic-rotate__VEvUT44 in lane agent on the weights published last
+opened trial reasoning-gym-algorithmic-rotate__DNLGYXD in lane agent on the weights published last
+opened trial reasoning-gym-algorithmic-rotate__9sZDsrs in lane agent on the weights published last
+opened trial reasoning-gym-arithmetic-decimal__Wd33SAm in lane agent on the weights published last
+opened trial reasoning-gym-arithmetic-decimal__xB7K4G5 in lane agent on the weights published last
+opened trial reasoning-gym-arithmetic-decimal__wm5aA3r in lane agent on the weights published last
+opened trial reasoning-gym-arithmetic-decimal__MkXXjAQ in lane agent on the weights published last
+opened trial reasoning-gym-arithmetic-decimal__rNJAhuU in lane agent on the weights published last
+opened trial reasoning-gym-arithmetic-decimal__nCWXCoS in lane agent on the weights published last
+opened trial reasoning-gym-arithmetic-decimal__rPV7mq7 in lane agent on the weights published last
+opened trial reasoning-gym-arithmetic-decimal__LeutQ3M in lane agent on the weights published last
+~/quickstart/.venv/lib/python3.12/site-packages/harness_proxy/trial.py:164: FutureWarning: DEPRECATED: SamplingClient.sample_async() is deprecated and will be removed in a future tinker SDK version. Use `await SamplingClient.sample(...)` instead; sample() returns an APIFuture that can be awaited.
+  response = await client.sample_async(
+closed trial reasoning-gym-algorithmic-rotate__54ocHmd with 2 records
+opened trial reasoning-gym-algebra-intermedia__6pBuQVC in lane agent on the weights published last
+closed trial reasoning-gym-algorithmic-rotate__Pz2zYD5 with 2 records
+opened trial reasoning-gym-algebra-intermedia__SkVWkzT in lane agent on the weights published last
+closed trial reasoning-gym-arithmetic-decimal__nCWXCoS with 2 records
+opened trial reasoning-gym-algebra-intermedia__YaZEvKk in lane agent on the weights published last
+closed trial reasoning-gym-arithmetic-decimal__MkXXjAQ with 2 records
+opened trial reasoning-gym-algebra-intermedia__MfYy6hi in lane agent on the weights published last
+closed trial reasoning-gym-logic-self-referen__gNGaiXY with 1 records
+opened trial reasoning-gym-algebra-intermedia__f4QJ96L in lane agent on the weights published last
+closed trial reasoning-gym-logic-circuit-logi__wAoBKqB with 2 records
+opened trial reasoning-gym-algebra-intermedia__qq5U3E2 in lane agent on the weights published last
+closed trial reasoning-gym-algorithmic-rotate__9sZDsrs with 2 records
+opened trial reasoning-gym-algebra-intermedia__TZqDXaE in lane agent on the weights published last
+closed trial reasoning-gym-algorithmic-rotate__VEvUT44 with 2 records
+opened trial reasoning-gym-algebra-intermedia__WsCzALt in lane agent on the weights published last
+closed trial reasoning-gym-algorithmic-rotate__nWZXzjE with 2 records
+opened trial reasoning-gym-logic-propositiona__eCeUeod in lane agent on the weights published last
+closed trial reasoning-gym-logic-circuit-logi__YQwtkg3 with 2 records
+opened trial reasoning-gym-logic-propositiona__Meojw7z in lane agent on the weights published last
+closed trial reasoning-gym-arithmetic-decimal__xB7K4G5 with 1 records
+opened trial reasoning-gym-logic-propositiona__eritYPA in lane agent on the weights published last
+closed trial reasoning-gym-arithmetic-decimal__LeutQ3M with 2 records
+opened trial reasoning-gym-logic-propositiona__GXbwTw8 in lane agent on the weights published last
+closed trial reasoning-gym-algorithmic-rotate__DNLGYXD with 2 records
+opened trial reasoning-gym-logic-propositiona__fmjWYoe in lane agent on the weights published last
+closed trial reasoning-gym-logic-circuit-logi__q7JUeaq with 3 records
+opened trial reasoning-gym-logic-propositiona__HFnKCVM in lane agent on the weights published last
+closed trial reasoning-gym-algorithmic-rotate__egKWENq with 2 records
+opened trial reasoning-gym-logic-propositiona__3YhgZZG in lane agent on the weights published last
+closed trial reasoning-gym-algorithmic-rotate__MYahvjz with 2 records
+opened trial reasoning-gym-logic-propositiona__52ofgtr in lane agent on the weights published last
+closed trial reasoning-gym-arithmetic-decimal__rNJAhuU with 5 records
+opened trial reasoning-gym-arithmetic-basic-a__CaA5d39 in lane agent on the weights published last
+a reply to /v1/chat/completions was kept alive by 1 frame(s)
+closed trial reasoning-gym-logic-self-referen__Yvc2HEs with 2 records
+opened trial reasoning-gym-arithmetic-basic-a__B5GYQDq in lane agent on the weights published last
+closed trial reasoning-gym-logic-self-referen__F3us3Nz with 2 records
+opened trial reasoning-gym-arithmetic-basic-a__rDyfeRU in lane agent on the weights published last
+a reply to /v1/chat/completions was kept alive by 1 frame(s)
+a reply to /v1/chat/completions was kept alive by 1 frame(s)
+closed trial reasoning-gym-arithmetic-decimal__wm5aA3r with 2 records
+opened trial reasoning-gym-arithmetic-basic-a__Yuor8ZJ in lane agent on the weights published last
+a reply to /v1/chat/completions was kept alive by 1 frame(s)
+closed trial reasoning-gym-logic-circuit-logi__fgVJEKz with 2 records
+a reply to /v1/chat/completions was kept alive by 1 frame(s)
+opened trial reasoning-gym-arithmetic-basic-a__yG7VUAH in lane agent on the weights published last
+closed trial reasoning-gym-logic-circuit-logi__39DBMiZ with 2 records
+opened trial reasoning-gym-arithmetic-basic-a__qQqMGBS in lane agent on the weights published last
+closed trial reasoning-gym-arithmetic-decimal__Wd33SAm with 4 records
+opened trial reasoning-gym-arithmetic-basic-a__TsQGwnB in lane agent on the weights published last
+closed trial reasoning-gym-logic-self-referen__Xc7Y4kF with 1 records
+opened trial reasoning-gym-arithmetic-basic-a__ZzhkEVU in lane agent on the weights published last
+closed trial reasoning-gym-logic-circuit-logi__Z59G5W5 with 3 records
+opened trial reasoning-gym-arithmetic-bitwise__dYDhVLX in lane agent on the weights published last
+closed trial reasoning-gym-logic-self-referen__hXhGwdw with 2 records
+opened trial reasoning-gym-arithmetic-bitwise__Sao5YH6 in lane agent on the weights published last
+closed trial reasoning-gym-logic-self-referen__FgS2vkk with 1 records
+opened trial reasoning-gym-arithmetic-bitwise__wCBvh6C in lane agent on the weights published last
+closed trial reasoning-gym-algebra-intermedia__6pBuQVC with 2 records
+opened trial reasoning-gym-arithmetic-bitwise__4Ps7q7b in lane agent on the weights published last
+closed trial reasoning-gym-logic-self-referen__PMZGwRp with 1 records
+opened trial reasoning-gym-arithmetic-bitwise__kjDCF3x in lane agent on the weights published last
+closed trial reasoning-gym-algebra-intermedia__MfYy6hi with 2 records
+opened trial reasoning-gym-arithmetic-bitwise__QCFM3dW in lane agent on the weights published last
+closed trial reasoning-gym-logic-circuit-logi__kQ7uNpk with 1 records
+opened trial reasoning-gym-arithmetic-bitwise__ka2TsTR in lane agent on the weights published last
+closed trial reasoning-gym-algebra-intermedia__qq5U3E2 with 2 records
+opened trial reasoning-gym-arithmetic-bitwise__zXRQhiM in lane agent on the weights published last
+closed trial reasoning-gym-logic-propositiona__eCeUeod with 2 records
+closed trial reasoning-gym-algebra-intermedia__f4QJ96L with 2 records
+closed trial reasoning-gym-logic-self-referen__xn97MR2 with 3 records
+closed trial reasoning-gym-algebra-intermedia__SkVWkzT with 2 records
+closed trial reasoning-gym-arithmetic-decimal__rPV7mq7 with 4 records
+closed trial reasoning-gym-logic-propositiona__fmjWYoe with 2 records
+closed trial reasoning-gym-logic-propositiona__Meojw7z with 2 records
+closed trial reasoning-gym-logic-circuit-logi__UyBdJUH with 4 records
+closed trial reasoning-gym-algebra-intermedia__YaZEvKk with 2 records
+closed trial reasoning-gym-logic-propositiona__eritYPA with 2 records
+closed trial reasoning-gym-algebra-intermedia__WsCzALt with 2 records
+closed trial reasoning-gym-arithmetic-basic-a__qQqMGBS with 2 records
+closed trial reasoning-gym-algebra-intermedia__TZqDXaE with 2 records
+closed trial reasoning-gym-logic-propositiona__GXbwTw8 with 2 records
+closed trial reasoning-gym-logic-propositiona__3YhgZZG with 2 records
+closed trial reasoning-gym-arithmetic-basic-a__TsQGwnB with 3 records
+closed trial reasoning-gym-logic-propositiona__52ofgtr with 2 records
+closed trial reasoning-gym-arithmetic-basic-a__Yuor8ZJ with 2 records
+closed trial reasoning-gym-logic-propositiona__HFnKCVM with 2 records
+closed trial reasoning-gym-arithmetic-basic-a__CaA5d39 with 2 records
+closed trial reasoning-gym-arithmetic-basic-a__yG7VUAH with 2 records
+closed trial reasoning-gym-arithmetic-bitwise__kjDCF3x with 2 records
+closed trial reasoning-gym-arithmetic-basic-a__rDyfeRU with 2 records
+closed trial reasoning-gym-arithmetic-basic-a__ZzhkEVU with 2 records
+closed trial reasoning-gym-arithmetic-bitwise__ka2TsTR with 1 records
+closed trial reasoning-gym-arithmetic-basic-a__B5GYQDq with 2 records
+closed trial reasoning-gym-arithmetic-bitwise__QCFM3dW with 2 records
+closed trial reasoning-gym-arithmetic-bitwise__4Ps7q7b with 5 records
+closed trial reasoning-gym-arithmetic-bitwise__zXRQhiM with 2 records
+closed trial reasoning-gym-arithmetic-bitwise__dYDhVLX with 5 records
+closed trial reasoning-gym-arithmetic-bitwise__Sao5YH6 with 6 records
+closed trial reasoning-gym-arithmetic-bitwise__wCBvh6C with 3 records
+lane agent serves tinker://1c3badc6-2b85-5c3e-aef8-95f3d7efedd8:train:0/sampler_weights/sample-1 from now on
+2026-12-05T00:24:08Z INF Initiating graceful shutdown due to signal terminated ...
+2026-12-05T00:24:08Z INF Retrying connection in up to 2s connIndex=0 event=0 ip=198.41.200.33
+2026-12-05T00:24:08Z ERR Connection terminated connIndex=0
+2026-12-05T00:24:08Z ERR no more connections active and exiting
+2026-12-05T00:24:08Z INF Tunnel server stopped
+2026-12-05T00:24:08Z INF Metrics server stopped
