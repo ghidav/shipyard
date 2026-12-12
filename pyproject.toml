@@ -1,6 +1,6 @@
 [project]
 name = "shipyard-rl"
-version = "0.3.0"
+version = "0.4.0"
 description = "Post-training on Harbor jobs: a config sets up a run, and a run is its record."
 readme = "README.md"
 license = "Apache-2.0"
@@ -47,7 +47,7 @@ dependencies = [
     "tinker-cookbook>=0.6,<0.7",
     # harness-proxy: the release this one was built and tested with, since the records
     # the two exchange carry no version.
-    "harness-proxy==0.2.0",
+    "harness-proxy==0.3.0",
     "litellm>=1.103",
     "tomli-w>=1.0",
 ]
@@ -65,11 +65,11 @@ wandb = ["wandb>=0.21"]
 # Together: a model on its post-training, `provider = "together"` in its `[models.<role>]`,
 # and trials in its sandboxes, `[rollout] sandbox = "together"`.
 # dockerfile-parse: Harbor reads a task's WORKDIR with it, and lists it only under its own sandboxes.
-together = ["harness-proxy[together]==0.2.0", "together-sandbox>=4.1,<5", "dockerfile-parse>=2.0.1"]
+together = ["harness-proxy[together]==0.3.0", "together-sandbox>=4.1,<5", "dockerfile-parse>=2.0.1"]
 # Baseten: a model on Loops, `provider = "baseten"` in its `[models.<role>]`.
-baseten = ["harness-proxy[baseten]==0.2.0"]
+baseten = ["harness-proxy[baseten]==0.3.0"]
 # Fireworks: a model on its serverless training, `provider = "fireworks"` in its `[models.<role>]`.
-fireworks = ["harness-proxy[fireworks]==0.2.0"]
+fireworks = ["harness-proxy[fireworks]==0.3.0"]
 gepa = [
     "gepa>=0.1.4",
 ]
