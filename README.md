@@ -7,6 +7,8 @@
 
 Post-training framework for AI agents on Harbor tasks.
 
+The documentation is at [ghidav.github.io/shipyard](https://ghidav.github.io/shipyard/). Its [Quickstart](https://ghidav.github.io/shipyard/quickstart/) takes one step of `grpo` from install to a trained checkpoint, with the output of a real run.
+
 ## Installation
 
 Requires **Python 3.12+** and [uv](https://github.com/astral-sh/uv):
@@ -45,7 +47,7 @@ The last command runs one step of `recipes/grpo`, as the docs' [Quickstart](http
 - **Rules:** a check on each tool call the agent makes: a yes/no question a decision model answers, or a regex. Define rules in a `rules.toml` beside a task's `task.toml` or beside `run.toml`, and turn them on by name in `[proxy] rules`; `[proxy] rules_model` names the decision model on OpenRouter (`OPENROUTER_API_KEY`). A call that breaks a rule is flagged on its record; under a rule with `block = true`, one scoring at least its `threshold` (0.5 unless the rule sets its own) reaches the harness as a command that prints the rule's `reason` and fails (see [ADR 0004](docs/adr/0004-rules.md)).
 - **Algorithm:** a recipe defines a `trainer.py` where it subclasses `Trainer` and writes `step` from the primitives `draw`, `rollout` and `update`, giving the sequences their advantages in between; the core holds no algorithm of its own (see [`src/shipyard`](src/shipyard/README.md)). `update` trains with Tinker's built-in losses, importance sampling, PPO, CISPO, DRO and cross-entropy, or with a loss of the recipe's own, any differentiable function of the logprobs of the sampled tokens, on every provider.
 - **Recipes:** GRPO, DAPO (also with its rollouts overlapping its updates), rejection-sampling fine-tuning, on-policy distillation and GEPA, in [`recipes/`](recipes/README.md).
-- **Paper:** the trainers and configs of the paper's runs, its three arms and the rows of its table, in [`paper/`](paper/README.md).
+- **Paper:** the trainers and configs of the paper's runs, its three arms and the rows of its table, in [`paper/`](paper/README.md). Its [`train/grpo-gepa`](paper/train/grpo-gepa/) arm rewrites the agent's prompt and skills in rounds beside the GRPO updates of its weights.
 - **Skills:** [`skills/`](skills/) teaches a coding agent to write a recipe (`custom-recipes`) and to write and test rules (`custom-rules`). `npx skills add ghidav/shipyard` installs them in your project.
 
 The trainer updates on exactly what the agent sampled: `harness-proxy` serves the model to the harnesses, and records every call's token ids and logprobs. Each trial it served keeps `agent/records.json` beside Harbor's `trajectory.json`, in ATIF: every message the model read, and each reply's token ids, logprobs and the weights that answered it, and, under rules, what they made of its tool calls.
