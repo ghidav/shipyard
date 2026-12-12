@@ -1,6 +1,6 @@
 [project]
 name = "shipyard-rl"
-version = "0.4.0"
+version = "0.4.1"
 description = "Post-training on Harbor jobs: a config sets up a run, and a run is its record."
 readme = "README.md"
 license = "Apache-2.0"
@@ -45,6 +45,9 @@ dependencies = [
     "tinker>=0.38,<0.39",
     # tinker-cookbook: 0.6 is the first to tokenize Inkling 2 Small with its own tokenizer.
     "tinker-cookbook>=0.6,<0.7",
+    # tml-renderers: below 0.5, whose tml_renderers.v0 only raises ImportError, and Inkling's
+    # tml_v0 renderer builds from it. tinker-cookbook asks only for >=0.4.1.
+    "tml-renderers<0.5",
     # harness-proxy: the release this one was built and tested with, since the records
     # the two exchange carry no version.
     "harness-proxy==0.3.0",

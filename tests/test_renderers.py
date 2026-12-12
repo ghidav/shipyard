@@ -174,3 +174,14 @@ async def test_a_remote_proxy_that_lacks_a_named_renderer_is_refused_before_any_
     proxy.lanes = renders(HIGH, LOW, "other")
     await endpoint.open()
     assert endpoint.proxy is proxy, "a proxy that renders with each of them is taken"
+
+
+# ------------------------------------------------------------------ Inkling's renderer
+
+
+def test_inklings_renderer_finds_the_module_it_builds_from() -> None:
+    """tinker-cookbook's tml_v0 renderer builds from `tml_renderers.v0`, which tml-renderers 0.5
+    turned into a module that only raises ImportError; shipyard-rl holds tml-renderers below 0.5."""
+    import tml_renderers.v0
+
+    assert tml_renderers.v0.Renderer

@@ -3671,7 +3671,7 @@ wheels = [
 
 [[package]]
 name = "shipyard-rl"
-version = "0.4.0"
+version = "0.4.1"
 source = { editable = "." }
 dependencies = [
     { name = "harbor", extra = ["modal"] },
@@ -3683,6 +3683,7 @@ dependencies = [
     { name = "shortuuid" },
     { name = "tinker" },
     { name = "tinker-cookbook" },
+    { name = "tml-renderers" },
     { name = "tomli-w" },
     { name = "typer" },
 ]
@@ -3730,6 +3731,7 @@ requires-dist = [
     { name = "shortuuid", specifier = ">=1.0.13" },
     { name = "tinker", specifier = ">=0.38,<0.39" },
     { name = "tinker-cookbook", specifier = ">=0.6,<0.7" },
+    { name = "tml-renderers", specifier = "<0.5" },
     { name = "together-sandbox", marker = "extra == 'together'", specifier = ">=4.1,<5" },
     { name = "tomli-w", specifier = ">=1.0" },
     { name = "typer", specifier = ">=0.16,<0.29" },
