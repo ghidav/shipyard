@@ -1,12 +1,16 @@
 """What a run needs of the machine it starts on, read before anything opens: each model shipyard
-opens, its provider's SDK and key, and the sandbox's login. `shipyard run` refuses a run that
-lacks one before it makes its directory, and `shipyard run --dry` says each it lacks. A key is
-found, not tried: the provider says whether it holds as the run opens."""
+opens, its provider's SDK and key, and the checkpoint it starts from when the config still holds a
+placeholder for it; the sandbox's login; and, for a sandbox elsewhere, a way to open the tunnel
+that carries its calls to the proxy. `shipyard run` refuses a run that lacks one before it makes
+its directory, and `shipyard run --dry` says each it lacks. A key is found, not tried: the
+provider says whether it holds as the run opens."""
 
 from __future__ import annotations
 
 import importlib.util
 import os
+import re
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -43,6 +47,10 @@ EXTRAS = {
 }
 #: The variables a Modal login is in, when its CLI holds none.
 MODAL_KEYS = ("MODAL_TOKEN_ID", "MODAL_TOKEN_SECRET")
+#: A part of a value that its writer left to be filled in, such as `<the grpo run>`.
+PLACEHOLDER = re.compile(r"<[^<>]*>")
+#: How long Docker's daemon has to answer before the tunnel is taken to have no way to open.
+DOCKER_SECONDS = 15.0
 
 
 def install(extra: str) -> str:
@@ -51,13 +59,15 @@ def install(extra: str) -> str:
 
 
 def unmet(config: Config) -> list[str]:
-    """Return what the run needs here and lacks, a line each: a model's SDK or key, or the
-    sandbox's login. A provider shipyard does not open, such as a reflector's, is its
-    harness's to reach, and is not read."""
+    """Return what the run needs here and lacks, a line each: a model's SDK, key or checkpoint,
+    the sandbox's login, or a way to open the tunnel. A provider shipyard does not open, such
+    as a reflector's, is its harness's to reach, and is not read."""
     found: list[str] = []
     for role, table in config.models.items():
         found += _model(role, table)
+        found += _checkpoint(role, table)
     found += _sandbox(config.rollout.sandbox)
+    found += _tunnel(config)
     return found
 
 
@@ -97,6 +107,19 @@ def _tinker(at: str, table: ModelTable) -> list[str]:
     return []
 
 
+def _checkpoint(role: str, table: ModelTable) -> list[str]:
+    """A `from_checkpoint` that still holds a placeholder, as a config written to be filled in
+    does, such as one of the paper's rows."""
+    given = table.from_checkpoint or ""
+    held = PLACEHOLDER.search(given)
+    if held is None:
+        return []
+    return [
+        f'[models.{role}] from_checkpoint = "{given}": {held.group()} is a placeholder: name a '
+        "checkpoint, as the training run's checkpoints.jsonl lists them"
+    ]
+
+
 def _sandbox(sandbox: str) -> list[str]:
     at = f'[rollout] sandbox = "{sandbox}"'
     if sandbox == "modal":
@@ -117,6 +140,46 @@ def _sandbox(sandbox: str) -> list[str]:
             found.append(f"{at}: TOGETHER_API_KEY is not set: put it in .env, or export it")
         return found
     return []
+
+
+def _tunnel(config: Config) -> list[str]:
+    """A way to open the tunnel that carries the calls of a sandbox elsewhere, such as Modal's,
+    to the proxy the run starts here: cloudflared, else Docker running cloudflared's image."""
+    from harness_proxy import tunnel
+    from shipyard.models.endpoints import placement
+
+    served = any(table.provider in PROVIDERS for table in config.models.values())
+    if not served or placement(config) != "tunnel":
+        return []
+    at = f'[rollout] sandbox = "{config.rollout.sandbox}"'
+    found = tunnel.found()
+    if found is None:
+        return [
+            f"{at}: neither cloudflared nor docker is installed here, so no tunnel can carry the "
+            "sandbox's calls to the proxy: install cloudflared, or set [proxy] endpoint_url to a "
+            "proxy the sandbox reaches"
+        ]
+    binary, _ = found
+    if Path(binary).name.startswith("docker") and not _answers(binary):
+        return [
+            f"{at}: cloudflared is not installed and Docker is not running, so no tunnel can "
+            "carry the sandbox's calls to the proxy: start Docker, or install cloudflared"
+        ]
+    return []
+
+
+def _answers(docker: str) -> bool:
+    """Whether Docker's daemon answers, which the tunnel's container needs."""
+    try:
+        done = subprocess.run(
+            [docker, "info", "--format", "{{.ServerVersion}}"],
+            capture_output=True,
+            timeout=DOCKER_SECONDS,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return done.returncode == 0
 
 
 def missing_module(path: Path, error: ModuleNotFoundError) -> str | None:

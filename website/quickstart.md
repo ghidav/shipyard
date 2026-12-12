@@ -140,7 +140,7 @@ The last line totals what the run used: 572k tokens on Tinker, and 57.2 minutes 
 
 ## Outputs
 
-The run's directory is under `runs/`, and its Harbor job is under `jobs/`:
+The run's directory is under `runs/`, and its Harbor job is under `jobs/`. The repository keeps both, as this run wrote them, in [`examples/quickstart-run/`](https://github.com/ghidav/shipyard/tree/main/examples/quickstart-run):
 
 ```text
 runs/grpo__99meW8H/checkpoints.jsonl

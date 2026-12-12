@@ -24,6 +24,7 @@ from shipyard.model import Model
 from shipyard.models.backends import Connected, Session, share
 from shipyard.models.clients.tinker import lora_rank
 from shipyard.models.clients.together import Resource, TogetherClient
+from shipyard.run.data import tasks
 from shipyard.trainer import Trainer
 
 #: The logger of the proxy's backends, which warns, with the error, of a context it cannot read.
@@ -66,6 +67,19 @@ def checked(made: type[Trainer], config: Config, *beside: Config) -> Checked:
         found.values.update(rollout(config, tasks))
         found.starts = starts(connected)
         return found
+
+
+def missing_data(config: Config) -> list[str]:
+    """Say each dataset `[data]` names that is not under tasks/ here, a line each, as the run
+    says it when it makes the trainer: a dry run that lacks a key or login stops before that,
+    and still says them."""
+    found: list[str] = []
+    for name in dict.fromkeys([*config.datasets, *config.test_sets]):
+        try:
+            tasks(name)
+        except FileNotFoundError as missing:
+            found.append(str(missing))
+    return found
 
 
 def starts(runs: Sequence[Connected]) -> list[str]:

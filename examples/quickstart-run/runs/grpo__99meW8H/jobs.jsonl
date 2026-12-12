@@ -1,0 +1,1 @@
+{"at": "2026-12-05T00:23:30.793028+00:00", "job": "grpo__99meW8H-0000", "dir": "~/quickstart/jobs/grpo__99meW8H-0000", "purpose": "training", "role": "agent", "harness": "pi@0.85.1", "trials": 64, "step": 1, "tasks": 8, "graded": 64, "masked": 0, "backend": "tinker", "weights": ["tinker://1c3badc6-2b85-5c3e-aef8-95f3d7efedd8:train:0/sampler_weights/start"], "bridged": 80}

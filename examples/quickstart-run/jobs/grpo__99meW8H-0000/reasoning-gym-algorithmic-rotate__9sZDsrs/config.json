@@ -1,0 +1,23 @@
+{
+    "task": {
+        "path": "tasks/reasoning-gym-easy/reasoning-gym-algorithmic-rotate-matrix-easy00cea0a5-seed45-0"
+    },
+    "trial_name": "reasoning-gym-algorithmic-rotate__9sZDsrs",
+    "trials_dir": "jobs/grpo__99meW8H-0000",
+    "agent": {
+        "name": "pi",
+        "model_name": "openai/Qwen/Qwen3.5-9B",
+        "override_setup_timeout_sec": 900.0,
+        "kwargs": {
+            "version": "0.85.1",
+            "model_api": "openai-completions"
+        },
+        "env": {
+            "OPENAI_BASE_URL": "https://lock-distance-ricky-fallen.trycloudflare.com/v1",
+            "OPENAI_API_KEY": "****"
+        }
+    },
+    "environment": {
+        "type": "modal"
+    }
+}

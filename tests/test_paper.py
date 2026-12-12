@@ -1,6 +1,6 @@
 """Tests for `paper/`: each of the paper's configs sets exactly the keys its trainer declares, and
-names the models its trainer reads, on a dataset at hand; and the arms that have no tests of
-their own train as they should."""
+names the models its trainer reads, on a dataset at hand; the arms that have no tests of their
+own train as they should; and the task lists split the tasks as `tasks/README.md` says."""
 
 from __future__ import annotations
 
@@ -33,6 +33,18 @@ def test_the_paper_has_its_three_arms_and_five_rows() -> None:
         "train/grpo/run.toml",
         "train/grpo-gepa/run.toml",
     ]
+
+
+def test_the_task_lists_keep_the_test_tasks_out_of_training() -> None:
+    listed = {
+        name: (PAPER / "tasks" / f"{name}.txt").read_text(encoding="utf-8").split()
+        for name in ("tmax-train", "tmax-test", "tmax-test-64")
+    }
+    sizes = {name: len(set(one)) for name, one in listed.items()}
+    assert sizes == {"tmax-train": 199, "tmax-test": 100, "tmax-test-64": 64}
+    assert all(len(one) == len(set(one)) for one in listed.values()), "each task once"
+    train, test, measured = (set(one) for one in listed.values())
+    assert not train & test and measured <= test
 
 
 @pytest.mark.parametrize("config", CONFIGS, ids=lambda one: str(one.relative_to(PAPER)))

@@ -111,7 +111,9 @@ def together(directories: Sequence[Path]) -> None:
 
 def recipe_of(path: Path, trainer: Path | None = None) -> Path:
     """Return the trainer file a config runs with: `trainer`, else the `trainer.py` beside the
-    config's run.toml. Raise `ValueError` when there is none."""
+    config's run.toml. Raise `ValueError` when there is none, or no config at `path`."""
+    if not Path(path).exists():
+        raise ValueError(f"{path} does not exist: give a run.toml, or the folder that holds one")
     if trainer is not None:
         return Path(trainer)
     found = config_file(path).parent / files.TRAINER

@@ -15,7 +15,7 @@ shipyard run paper/train/grpo-gepa          # an arm
 shipyard run paper/eval/il-80.toml          # a row, once its from_checkpoint names the arm's step-80 weights
 ```
 
-`modules/` holds the seed every arm starts from, and the modules the gepa-lora and il-80 rows carried, as their runs wrote them. A row with trained weights names them in `[models.agent] from_checkpoint`: the `sampler` path of the step-80 row in its arm's `checkpoints.jsonl`. `tmax-train` and `tmax-test-64` are TMax tasks (`tmax-13k-v1.1`) the base model solved some of the time, split at random within each domain by `experiments/paper-tmax/select.py`, which is not here yet.
+`modules/` holds the seed every arm starts from, and the modules the gepa-lora and il-80 rows carried, as their runs wrote them. A row with trained weights names them in `[models.agent] from_checkpoint`: the `sampler` path of the step-80 row in its arm's `checkpoints.jsonl`. `tmax-train` and `tmax-test-64` are TMax tasks (`tmax-13k-v1.1`) that Qwen3.5-35B-A3B solved some of the time, split at random within each domain. [`tasks/`](tasks/) lists them, with the script that chose them and the commands that make their folders.
 
 ## Where they come from
 
