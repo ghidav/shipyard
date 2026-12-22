@@ -16,7 +16,7 @@ shipyard --version
 ```
 
 ```text
-shipyard-rl 0.4.0, harness-proxy 0.3.0
+shipyard-rl 0.5.0, harness-proxy 0.3.1
 ```
 
 ## Set up a directory
