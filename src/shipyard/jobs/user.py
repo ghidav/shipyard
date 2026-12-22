@@ -33,6 +33,8 @@ READY = "(The agent is ready. Write your first message.)"
 SILENT = "(The agent said nothing.)"
 #: The conversation, in the trial's directory, out of the sandbox's reach.
 CONVERSATION = "conversation.json"
+#: The trajectory a harness makes of its logs, in its directory in the trial.
+TRAJECTORY = "trajectory.json"
 #: Tokens a message of the user's may take.
 MESSAGE_TOKENS = 2048
 
@@ -78,6 +80,8 @@ class Conversation:
     def __init__(self, agent: BaseAgent, user: User) -> None:
         self.agent = agent
         self.user = user
+        #: The trajectory's steps before the run under way, or the last one.
+        self.before: list[dict[str, Any]] = []
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self.agent, name)
@@ -90,15 +94,17 @@ class Conversation:
         goal = render_user_prompt(instruction, HOW_TO_TALK.read_text(encoding="utf-8"))
         seen = [{"role": "system", "content": goal}, {"role": "user", "content": READY}]
         said: list[dict[str, str]] = []
-        speak = self.agent.run
+        speak, steps = self.agent.run, self.before
         for _ in range(self.user.max_turns):
             message = await self._next(seen)
             if message in ("", DONE):
                 break
+            self.before = steps
             # Each run is given a context of its own: Harbor fills the trial's from the
             # harness's logs once this returns, and only while it is empty.
             await speak(message, environment, AgentContext())
-            reply = await self._reply(environment)
+            steps = await self._steps(environment)
+            reply = _reply(steps)
             said.append({"user": message, "agent": reply})
             (self.agent.logs_dir.parent / CONVERSATION).write_text(
                 json.dumps(said, indent=2, ensure_ascii=False), encoding="utf-8"
@@ -123,8 +129,8 @@ class Conversation:
             raise UserApiError(f"the user's model, {self.user.model}: {failed}") from failed
         return (found.choices[0].message.content or "").strip()
 
-    async def _reply(self, environment: BaseEnvironment) -> str:
-        """Return what the harness last said, from the trajectory it makes of its logs."""
+    async def _steps(self, environment: BaseEnvironment) -> list[dict[str, Any]]:
+        """Return the conversation's steps so far, from the trajectory the harness makes."""
         logs = self.agent.logs_dir
         if environment.capabilities.mounted:
             await environment.prepare_logs_for_host()
@@ -132,17 +138,42 @@ class Conversation:
             await environment.download_dir(
                 source_dir=self.agent.environment_logs_dir.as_posix(), target_dir=logs
             )
-        made = logs / "trajectory.json"
-        made.unlink(missing_ok=True)
-        self.agent.populate_context_post_run(AgentContext())
+        self.populate_context_post_run(AgentContext())
+        made = logs / TRAJECTORY
         if not made.is_file():
             raise RuntimeError(f"{self.agent.name()} left no trajectory to read its reply from")
-        for step in reversed(json.loads(made.read_text(encoding="utf-8"))["steps"]):
-            if step["source"] == "user":
-                break
-            if step["source"] == "agent" and (text := _text(step.get("message"))):
-                return text
-        return ""
+        return json.loads(made.read_text(encoding="utf-8"))["steps"]
+
+    def populate_context_post_run(self, context: AgentContext) -> None:
+        """Have the harness make its trajectory, then put the steps before its last run in front
+        when its logs hold only that run, as opencode's do. They are marked as Harbor marks
+        those of a resumed session, which the trajectory's totals leave out."""
+        made = self.agent.logs_dir / TRAJECTORY
+        made.unlink(missing_ok=True)
+        self.agent.populate_context_post_run(context)
+        if not self.before or not made.is_file():
+            return
+        trajectory = json.loads(made.read_text(encoding="utf-8"))
+        if _same(trajectory["steps"][0], self.before[0]):
+            return
+        copied = [{**one, "is_copied_context": True} for one in self.before]
+        steps = [*copied, *trajectory["steps"]]
+        trajectory["steps"] = [{**one, "step_id": at} for at, one in enumerate(steps, start=1)]
+        made.write_text(json.dumps(trajectory, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
+def _same(one: dict[str, Any], other: dict[str, Any]) -> bool:
+    return all(one.get(key) == other.get(key) for key in ("timestamp", "source", "message"))
+
+
+def _reply(steps: list[dict[str, Any]]) -> str:
+    """Return what the harness last said since the user's last message, "" for nothing."""
+    for step in reversed(steps):
+        if step["source"] == "user":
+            break
+        if step["source"] == "agent" and (text := _text(step.get("message"))):
+            return text
+    return ""
 
 
 def _text(message: str | list[dict[str, Any]] | None) -> str:

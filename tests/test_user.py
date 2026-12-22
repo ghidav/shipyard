@@ -12,6 +12,7 @@ import pytest
 from harbor.agents.installed.base import BaseInstalledAgent
 from harbor.agents.installed.pi import Pi
 from harbor.models.agent.context import AgentContext
+from harbor.models.trajectories import Trajectory
 from harbor.trial.trial import Trial as HarborTrial
 
 from shipyard.config import Rollout
@@ -129,11 +130,15 @@ class Agent(BaseInstalledAgent):
 
     capabilities = Pi.capabilities
 
-    def __init__(self, logs_dir: Path, *, silent: bool = False, **kwargs: Any) -> None:
+    def __init__(
+        self, logs_dir: Path, *, silent: bool = False, forgets: bool = False, **kwargs: Any
+    ) -> None:
         super().__init__(logs_dir, **kwargs)
         self.session: list[str] = []
         self.starts = 0
         self.silent = silent
+        #: Whether its logs hold only its last run, as opencode's do.
+        self.forgets = forgets
 
     @staticmethod
     def name() -> str:
@@ -150,15 +155,20 @@ class Agent(BaseInstalledAgent):
 
     def populate_context_post_run(self, context: AgentContext) -> None:
         steps: list[dict[str, Any]] = []
-        for number, message in enumerate(self.session, start=1):
-            steps.append({"source": "user", "message": message})
+        logged = list(enumerate(self.session, start=1))
+        for number, message in logged[-1:] if self.forgets else logged:
+            when = f"2026-12-22T08:00:0{number}Z"
+            steps.append({"source": "user", "message": message, "timestamp": when})
             steps.append({"source": "agent", "message": "looking"})
             answer = [{"type": "text", "text": f"reply {number}"}]
             steps.append({"source": "agent", "message": answer})
             steps.append({"source": "agent", "message": ""})
         if self.silent:
             steps = steps[:1]
-        (self.logs_dir / "trajectory.json").write_text(json.dumps({"steps": steps}))
+        agent = {"name": "agent", "version": "1"}
+        steps = [{"step_id": at, **one} for at, one in enumerate(steps, start=1)]
+        made = {"schema_version": "ATIF-v1.7", "agent": agent, "steps": steps}
+        (self.logs_dir / "trajectory.json").write_text(json.dumps(made))
 
 
 class Sandbox:
@@ -216,6 +226,23 @@ async def test_each_message_goes_on_with_the_one_session_and_its_reply_reaches_t
         {"user": "first", "agent": "reply 1"},
         {"user": "more", "agent": "reply 2"},
     ]
+
+
+@pytest.mark.parametrize("forgets", [False, True])
+async def test_the_trajectory_holds_the_whole_conversation_whatever_the_harness_logs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, forgets: bool
+) -> None:
+    _says(monkeypatch, "same", "same", "last", "DONE")
+    logs = tmp_path / "trial" / "agent"
+    logs.mkdir(parents=True)
+    talk = Conversation(Agent(logs, forgets=forgets), User(**TABLE))
+    await talk.run("the private goal", Sandbox(), AgentContext())  # type: ignore[arg-type]
+    talk.populate_context_post_run(AgentContext())  # Harbor's own call, once the run has ended
+    made = Trajectory.model_validate_json((logs / "trajectory.json").read_text(encoding="utf-8"))
+    assert [one.message for one in made.steps if one.source == "user"] == ["same", "same", "last"]
+    assert [one.step_id for one in made.steps] == list(range(1, 13))
+    copied = [bool(one.is_copied_context) for one in made.steps]
+    assert copied == ([True] * 8 + [False] * 4 if forgets else [False] * 12)
 
 
 async def test_the_conversation_ends_at_its_turns(
