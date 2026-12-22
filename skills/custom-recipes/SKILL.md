@@ -32,7 +32,8 @@ Start from the shipped recipe closest to your algorithm; `shipyard init` copies 
 
 - Every table refuses keys it does not know, and a key that moved says where to. `shipyard run` lists every problem in the config before anything opens, so its message answers what a key may be. Every key, with a comment on each, is in `shipyard/config.py` in the installed package.
 - Any key can be set for one run: `shipyard run recipes/mine --data.batch_size 2 --recipe.steps 1`. The run's own `run.toml` keeps the overrides, so a resume does too.
-- A harness is `"pi@0.85.1"`, a name pinned at a version, or a table with `name`, `env` and `kwargs`.
+- A harness is `"pi@0.85.1"`, a name pinned at a version, or a table with `name`, `env`, `kwargs` and `user`.
+- `user = { model = "anthropic/claude-haiku-5-5", max_turns = 10 }` in a harness's table gives its trials a simulated user: that model reads the task's instruction as its own private goal and talks to the harness, which sees only its messages, until it is satisfied or has sent `max_turns`. The model is named as litellm names it and called from this machine, with its provider's key. The harness must be one Harbor can resume, such as `pi`, `claude-code` or `opencode`, and the tasks have one step. Each trial keeps the conversation in `conversation.json`.
 - `[rollout.secrets]` leases per-trial credentials: `NAME = "POOL"` gives each trial in flight one value of this machine's variable `POOL` (values separated by commas or whitespace) as `NAME`, in its sandbox and its verifier, so no more trials run at once than `POOL` holds.
 
 ## Trainer
