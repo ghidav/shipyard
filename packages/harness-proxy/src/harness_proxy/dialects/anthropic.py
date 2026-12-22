@@ -163,12 +163,14 @@ def signature(thinking: str) -> str:
 
 
 def answer(reply: Reply, model: str, call: Call) -> dict[str, Any]:
-    """Return the reply as a message."""
+    """Return the reply as a message, under the model name the call asked for. Claude Code drops
+    the thinking of replies under any other name from the first call of a session it resumes,
+    which that call then cannot extend. A trial's records name the weights that answered."""
     return {
         "id": f"msg_{uuid.uuid4().hex}",
         "type": "message",
         "role": "assistant",
-        "model": model,
+        "model": call.model or model,
         "content": _blocks(reply),
         "stop_reason": _stop_reason(reply),
         "stop_sequence": reply.matched_stop,

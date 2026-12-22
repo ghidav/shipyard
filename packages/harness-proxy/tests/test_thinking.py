@@ -56,6 +56,16 @@ async def _anthropic_turns(sent_back: Any) -> list[Any]:
         return recorded(started, "t")
 
 
+async def test_a_reply_is_under_the_model_name_the_call_asked_for() -> None:
+    async with server(FakeSampler("{look}hello")) as started:
+        hi = [{"role": "user", "content": "hi"}]
+        body = {"model": "anthropic/m", "messages": hi}
+        whole = await ask_anthropic(started, "t", **body)
+        assert whole.json()["model"] == "anthropic/m"
+        streamed = await ask_anthropic(started, "t", stream=True, **body)
+        assert _events(streamed.text)[0][1]["message"]["model"] == "anthropic/m"
+
+
 async def test_the_reply_carries_its_thinking_as_a_signed_block_first() -> None:
     sampler = FakeSampler("{look}CALL ls {}")
     async with server(sampler, renderer=BridgeRenderer()) as started:
