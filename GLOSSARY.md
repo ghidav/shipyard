@@ -92,6 +92,10 @@ _Avoid_: attempts, rollouts per task
 The agent program a trial runs, such as Claude Code or pi, at a pinned version, with the environment and keyword arguments it starts with; it calls the model as it would a provider's API. A recipe declares the harnesses it runs as keys of its own.
 _Avoid_: agent (the agent is the model), client
 
+**Simulated user**:
+A model that plays the person a harness works for: it alone reads the task's instruction, and talks to the harness turn by turn. A harness's `user` names it. Its own calls do not go through the proxy, so nothing it says is trained on as the model's.
+_Avoid_: user agent (Harbor's name for it), persona
+
 **Renderer**:
 The way a model's conversation becomes tokens and back; a model's table lists the ones its lane holds, and a rollout uses one of them.
 

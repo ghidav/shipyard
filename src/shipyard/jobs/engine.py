@@ -31,6 +31,7 @@ from shipyard.jobs.leftovers import Leftovers
 from shipyard.jobs.modules import Modules, deliver
 from shipyard.jobs.progress import Bars
 from shipyard.jobs.secrets import Secrets, scrub
+from shipyard.jobs.user import USER, Conversation, resumes
 from shipyard.records import Records
 
 if TYPE_CHECKING:
@@ -287,6 +288,8 @@ class HarborEngine:
                     f"job {job.name}: {', '.join(cut)} run their agent with no network, so "
                     f"{harness.bare}, which calls the model from the container, cannot reach it"
                 )
+        if harness.user is not None:
+            check_user(job, plan, agent)
         first = _trial_config(plan[0], trials_dir=trials_dir, agent=agent, sandbox=self.sandbox)
         preflight(first, endpoint, harness, job.name)
         if self.sandbox == "modal":
@@ -314,7 +317,7 @@ class HarborEngine:
                     # An open that fails stops the run: the proxy is gone, or cannot serve
                     # the weights.
                     dialled = connected(config, await endpoint.open(trial))
-                    entered = GATE.set(gate)
+                    entered, working_for = GATE.set(gate), USER.set(harness.user)
                     try:
                         await run_one(holding(dialled, held))
                     except asyncio.CancelledError:
@@ -331,6 +334,7 @@ class HarborEngine:
                     finally:
                         gate.release()
                         GATE.reset(entered)
+                        USER.reset(working_for)
                     trial.records = await endpoint.close(trial)
                 finally:
                     if held:
@@ -406,15 +410,42 @@ def preflight(config: TrialConfig, endpoint: Endpoint, harness: Harness, job: st
         raise ValueError(f"the {harness.bare} harness refuses its config: {refused}") from None
 
 
+def check_user(job: Job, tasks: Sequence[Path], agent: AgentConfig) -> None:
+    """Raise `ValueError` for a job whose harness could not hold a conversation with its user."""
+    harness = job.harness
+    assert harness is not None and harness.user is not None
+    if not resumes(agent):
+        raise ValueError(
+            f"job {job.name}: {harness.bare} cannot have a simulated user: it cannot resume its "
+            "session, which each message after the first does"
+        )
+    stepped = sorted({one.name for one in tasks if (toml := task_toml(one)) and toml.steps})
+    if stepped:
+        raise ValueError(
+            f"job {job.name}: {', '.join(stepped)} have steps, and a simulated user works "
+            "through a task of one"
+        )
+    lacks = harness.user.lacks()
+    if lacks:
+        raise ValueError(
+            f"job {job.name}: the simulated user's model, {harness.user.model}, needs "
+            f"{', '.join(lacks)}: put it in .env, or export it"
+        )
+
+
 async def _run_trial(config: TrialConfig) -> Any:
     """Create and run a Harbor trial, with its task's hooks; its gate: its agent waits for its
     turn to sample once its sandbox and harness are ready, and gives it back before its tests
-    run; and its leftovers: what its agent left running is stopped before its tests run."""
+    run; its user, whom its agent talks to when it has one; and its leftovers: what its agent
+    left running is stopped before its tests run."""
     from harbor.trial.hooks import TrialEvent
     from harbor.trial.trial import Trial as HarborTrial
 
     quiet_litellm()
     trial = await HarborTrial.create(config)
+    user = USER.get()
+    if user is not None:
+        trial.agent = Conversation(trial.agent, user)
     for event, hook in hooks_of(Path(str(config.task.path))).items():
         trial.add_hook(event, hook)
     left = Leftovers(
@@ -489,11 +520,18 @@ def laid_over(under: Mapping[str, Any], over: Mapping[str, Any]) -> dict[str, An
     return merged
 
 
+def task_toml(task: Path) -> TaskToml | None:
+    """Return the task's `task.toml`; None for one that does not read."""
+    try:
+        return TaskToml.model_validate_toml((task / "task.toml").read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001 - not this module's refusal to make
+        return None
+
+
 def network_mode(task: Path) -> NetworkMode | None:
     """Return the network mode the task's agent phase runs in."""
-    try:
-        config = TaskToml.model_validate_toml((task / "task.toml").read_text(encoding="utf-8"))
-    except Exception:  # noqa: BLE001 - not this module's refusal to make
+    config = task_toml(task)
+    if config is None:
         return None
     phase = config.agent.explicit_phase_policy()
     policy = phase if phase is not None else config.environment.resolve_baseline()

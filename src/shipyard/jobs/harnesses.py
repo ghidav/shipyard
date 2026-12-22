@@ -10,6 +10,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
 
 from shipyard.groups import Connection, Where
+from shipyard.jobs.user import User
 
 
 @dataclass(frozen=True)
@@ -119,7 +120,7 @@ class Harness(BaseModel):
     keyword arguments Harbor starts it with: what it dials to reach the model, whether it can run
     with no network, and whether its log says its last model call failed. A recipe declares the
     harnesses it runs as keys of its own; `run.toml` gives one as a name, `"pi@0.85.1"`, or as a
-    table with `name`, `env` and `kwargs`. A name that ends in `.py` is a harness given as a
+    table with `name`, `env`, `kwargs` and `user`. A name that ends in `.py` is a harness given as a
     Python file, which defines `run(task, model)` as `runner.py` states it."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -129,6 +130,8 @@ class Harness(BaseModel):
     name: str
     env: dict[str, str] = Field(default_factory=dict)
     kwargs: dict[str, Any] = Field(default_factory=dict)
+    #: The simulated user its trials work for; None for a harness given the task's instruction.
+    user: User | None = None
 
     @model_validator(mode="before")
     @classmethod
