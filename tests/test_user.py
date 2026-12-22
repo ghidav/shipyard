@@ -212,10 +212,11 @@ async def _talk(tmp_path: Path, sandbox: Any = None, **agent: Any) -> Agent:
     return made
 
 
+@pytest.mark.parametrize("last", ["DONE", "Thanks, that is all.\n\nDONE"])
 async def test_each_message_goes_on_with_the_one_session_and_its_reply_reaches_the_user(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, last: str
 ) -> None:
-    sent = _says(monkeypatch, "first", "more", "DONE")
+    sent = _says(monkeypatch, "first", "more", last)
     agent = await _talk(tmp_path)
     assert agent.session == ["first", "more"], "DONE ends it, and is not sent"
     assert agent.starts == 1

@@ -26,7 +26,8 @@ if TYPE_CHECKING:
 
 #: What the user is told of how it talks to the harness, under Harbor's own user prompt.
 HOW_TO_TALK = Path(__file__).with_name("user.md")
-#: The reply that ends the conversation, as `HOW_TO_TALK` states it.
+#: The reply that ends the conversation, as `HOW_TO_TALK` states it. A model may put a goodbye
+#: before it, which ends the conversation too, unsent.
 DONE = "DONE"
 #: What the user reads before its first message, and for a run that ended without a word.
 READY = "(The agent is ready. Write your first message.)"
@@ -97,7 +98,7 @@ class Conversation:
         speak, steps = self.agent.run, self.before
         for _ in range(self.user.max_turns):
             message = await self._next(seen)
-            if message in ("", DONE):
+            if not message or message.split()[-1] == DONE:
                 break
             self.before = steps
             # Each run is given a context of its own: Harbor fills the trial's from the
